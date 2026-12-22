@@ -1,0 +1,116 @@
+"""Item labels on the ground: flat coloured boxes. Finds the boxes, reads them, matches the name."""
+import re
+import numpy as np, cv2
+
+RUN = 44          # shortest label edge that counts
+S = 2             # only every S-th column is looked at to find the edges
+
+
+def _runs(m):
+    """Horizontal runs of at least RUN pixels, every row on its own -> x, y, w (sorted by y)."""
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((1, RUN // S), np.uint8))
+    e = np.diff(np.pad(m, ((0, 0), (1, 1))).astype(np.int8), axis=1); y, a = np.nonzero(e == 1); b = np.nonzero(e == -1)[1]
+    return a * S, y, (b - a) * S
+
+
+def _frames(img, thin, mask):
+    """Labels with a border: one-pixel lines in one colour above and below, solid lines left and right."""
+    mx = lambda d: cv2.max(cv2.max(d[:, :, 0], d[:, :, 1]), d[:, :, 2])
+    v = mx(cv2.absdiff(thin[2:], thin[:-2])) > 28            # differs from the pixel two rows away, both ways
+    line = np.zeros(thin.shape[:2], np.uint8); line[2:-2] = v[2:] & v[:-2]
+    line[:, 1:] &= (mx(cv2.absdiff(thin[:, 1:], thin[:, :-1])) <= 26)
+    if mask is not None: line &= mask
+    runs = [(int(x), int(y), int(w)) for x, y, w in zip(*_runs(cv2.morphologyEx(line, cv2.MORPH_CLOSE, np.ones((1, 5), np.uint8))))]; out = []
+    col = [np.median(img[y, x + 2:x + w - 2].astype(int), 0) for x, y, w in runs]
+    for i, (ax, ay, aw) in enumerate(runs):
+        if col[i].max() < 45: continue
+        for j in range(i + 1, len(runs)):
+            bx, by, bw = runs[j]; dy = by - ay
+            if dy > 48: break
+            if dy < 19 or min(ax + aw, bx + bw) - max(ax, bx) < RUN - 8 or np.abs(col[i] - col[j]).max() > 60: continue
+            # the vertical sides are pure, the horizontal ones can be blended with the scenery by half a pixel
+            x0, x1 = max(0, min(ax, bx) - 10), min(img.shape[1], max(ax + aw, bx + bw) + 10)
+            c = img[ay + 2:by - 1, x0:x1].astype(np.int16); s = np.flatnonzero((np.abs(c - np.maximum(col[i], col[j])).max(2) < 60).mean(0) > .88) + x0
+            hit = False
+            for l, r in zip(s[:-1], s[1:]):
+                if r - l >= RUN and max(ax, bx) - 10 < r and l < min(ax + aw, bx + bw) + 10:
+                    bb = (int(l), ay, int(r - l + 1), dy + 1); hit = True
+                    if not any(abs(o[0] - bb[0]) < 4 and abs(o[1] - ay) < 4 for o in out): out.append(bb)
+            if hit: break
+    return out
+
+
+def _bars(m):
+    """Runs with the same ends on 3 to 22 consecutive rows, joined -> [(x, y, w, h)]."""
+    x, y, w = _runs(m); o = np.lexsort((y, w, x)); x, y, w = x[o], y[o], w[o]
+    if not len(x): return []
+    new = np.concatenate(([True], (np.diff(x) != 0) | (np.diff(w) != 0) | (np.diff(y) != 1))); a = np.flatnonzero(new); h = np.diff(np.append(a, len(x)))
+    k = (h >= 3) & (h <= 22); a, h = a[k], h[k]
+    return sorted(((int(x[i]), int(y[i]), int(w[i]), int(n)) for i, n in zip(a, h)), key=lambda b: b[1])
+
+
+def find_boxes(img, tol=3, mask=None):
+    """-> [(x, y, w, h)] of the item labels in a picture of the game."""
+    thin = img[:, ::S].copy(); mask = None if mask is None else mask[:, ::S].copy()
+    out = _frames(img, thin, mask)
+    # labels with a solid background: flat colour above and below the text
+    d = cv2.absdiff(thin[:, 1:], thin[:, :-1]); d = cv2.max(cv2.max(d[:, :, 0], d[:, :, 1]), d[:, :, 2]); m = (d <= tol).astype(np.uint8)
+    if mask is not None: m &= mask[:, 1:]
+    for x, y, w, h in _bars(m):
+        ca = np.median(img[y + h // 2, x + 2:x + w - 2].astype(int), 0); n = []
+        while h > 3 and np.abs(img[y, x + 4:x + w - 4:4].astype(int) - ca).max(1).mean() > 4: y += 1; h -= 1      # the border row itself
+        for a in (x + 2, x + w - 5):          # the margins left and right of the text stay in that colour down to the bottom edge
+            bad = np.flatnonzero(np.abs(img[y:y + 52, a:a + 3].astype(np.int16) - ca).max((1, 2)) > 8); n.append(int(bad[0]) if len(bad) else 99)
+        H = min(n)
+        if not 19 <= H <= 50 or abs(n[0] - n[1]) > 1 or w < 1.2 * H: continue
+        if any(x < o[0] + o[2] and o[0] < x + w and y < o[1] + o[3] - 2 and o[1] + 2 < y + H for o in out): continue
+        ink = np.mean(np.abs(img[y:y + H, x:x + w].astype(np.int16) - ca).max(2) > 60)
+        if .04 < ink < .6: out.append((x, y, w, H))
+    return out
+
+
+class Ground:
+    COUNT = r'^\s*(\d[\d,.]*)\s*[xX×]\s*(.+)$'
+
+    def __init__(self, ocr, index):
+        self.ocr, self.index, self.known, self.fresh = ocr, index, [], []
+
+    @staticmethod
+    def _ink(c):
+        """0..255 text strength: distance from the background colour, frame removed."""
+        c = c[3:-3, 3:-3].astype(np.int16); bg = np.median(c.reshape(-1, 3), 0); d = np.abs(c - bg.astype(np.int16)).max(2)
+        return np.clip((d - 40) * 255. / max(60, np.percentile(d, 97) - 40), 0, 255).astype(np.uint8)
+
+    @classmethod
+    def _sig(cls, c):
+        g = cv2.resize(cls._ink(c), (72, 10), interpolation=cv2.INTER_AREA).astype(np.float32)
+        g -= g.mean(); return (g / (np.linalg.norm(g) + 1e-3)).ravel()
+
+    def read(self, img, mask=None, limit=14, tol=3):
+        """-> [dict(name, n, x, y, w, h)]; at most `limit` new labels are read per call."""
+        boxes = find_boxes(img, tol, mask); res, new = [], []
+        K = np.array([k[0] for k in self.known]) if self.known else None
+        for b in boxes:
+            x, y, w, h = b; c = img[y:y + h, x:x + w]; s = self._sig(c); hit = None
+            if K is not None:
+                q = K @ s; q[np.abs(np.array([k[1] for k in self.known]) - w) > 4] = -1; j = int(q.argmax())
+                if q[j] > .90: hit = self.known[j]; hit[4] += 1
+            if hit is None: new.append((b, s, c))
+            elif hit[2]: res.append(dict(name=hit[2], n=hit[3], x=x, y=y, w=w, h=h))
+        new = new[:limit]
+        if new:
+            for (b, s, c), (t, cf) in zip(new, self.ocr.read([self._prep(c) for _, _, c in new], 4)):
+                t = t.strip(); m = re.match(self.COUNT, t); n = int(re.sub(r'\D', '', m.group(1))) if m else 1
+                name = self.index.find(m.group(2) if m else t) if cf > .5 else None
+                if not name and cf > .4 and len(re.findall(r'[A-Za-z]', t)) > 5:      # nearly a name: read it once more in the original colours
+                    t2 = self.ocr.read([cv2.copyMakeBorder(cv2.resize(c, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC), 2, 2, 4, 4, cv2.BORDER_REPLICATE)], 1)[0][0].strip()
+                    m = re.match(self.COUNT, t2); n = int(re.sub(r'\D', '', m.group(1))) if m else 1; name = self.index.find(m.group(2) if m else t2); t += ' | ' + t2
+                self.known.append([s, b[2], name, n, 0, t])
+                if name or len(re.findall(r'[A-Za-z]', t)) > 7: self.fresh.append(f'{t} -> {n} x {name}')
+                if name: res.append(dict(name=name, n=n, x=b[0], y=b[1], w=b[2], h=b[3]))
+            if len(self.known) > 400: self.known = self.known[-250:]
+        return res
+
+    @classmethod
+    def _prep(cls, c):
+        return cv2.cvtColor(cv2.copyMakeBorder(cls._ink(c), 3, 3, 6, 6, cv2.BORDER_CONSTANT), cv2.COLOR_GRAY2BGR)

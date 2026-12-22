@@ -1,0 +1,74 @@
+EE2 Price Overlay
+แสดงมูลค่าของใน Path of Exile 2 บนหน้าจอเกม จากราคา poe.ninja
+(English below)
+
+เปิดใช้
+  1. เปิด "EE2 Price Overlay" จากเดสก์ท็อปหรือ Start จะมีไอคอน Divine Orb ข้างนาฬิกา
+     ครั้งแรกใช้เวลาสักครู่เพื่อโหลดราคาและรูปไอเทม (ราว 13 MB)
+  2. ตั้งเกมเป็น Windowed Fullscreen หรือ Windowed (แบบ Fullscreen จะมองไม่เห็นป้ายราคา)
+  3. เปิดคลังหรือกระเป๋าในเกม ราคาจะขึ้นเอง ไม่ต้องกดอะไร
+
+  Ctrl+Shift+E         ซ่อนหรือแสดงระหว่างเล่น
+  คลิกขวาที่ไอคอน       ตั้งค่าทุกอย่าง และออกจากโปรแกรม
+
+แสดงอะไรบ้าง
+  - ราคาข้างป้ายของที่ตกบนพื้น
+  - ราคาในแต่ละช่องของคลังและกระเป๋า
+  - มูลค่าคลังทั้งหมด แยกตามแท็บ กองที่แพงที่สุด และราคาที่ขึ้นลงใน 7 วัน
+  - กราฟมูลค่าคลังย้อนหลัง กำไรวันนี้ และกำไรรอบนี้
+  - มูลค่ากระเป๋า
+  - ส่งออกรายการของทั้งหมดเป็นไฟล์ CSV เปิดใน Excel ได้
+
+ราคาอัปเดตเอง
+  ตราบใดที่โปรแกรมเปิดอยู่ จะดึงราคาใหม่จาก poe.ninja เองทุก 15 นาที แม้ไม่ได้เปิดเกม
+  เปลี่ยนเป็น 10, 30 หรือ 60 นาทีได้ในเมนู ถ้าเน็ตหลุดจะลองใหม่เองจนกว่าจะได้
+  (poe.ninja เองเปลี่ยนราคาอย่างมากทุก 10 นาที ดึงถี่กว่านั้นไม่ช่วย)
+  เมื่อขึ้นลีกใหม่ โปรแกรมจะเปลี่ยนลีกให้เอง หรือเลือกเองในเมนู
+
+สิ่งที่ควรรู้
+  - เครื่องหมาย ~ คือราคาประมาณ ใช้กับ unique และ tablet โดยคิดจากแบบที่ถูกที่สุด
+  - ของ rare, waystone และของที่ไม่มีใน poe.ninja จะไม่มีราคา
+  - ยอดรวมนับเฉพาะแท็บที่เคยเปิดดู แท็บ Gem ต้องเลื่อนดูให้ครบ
+  - ยังอ่านแท็บ Quad ไม่ได้ และไม่แสดงราคาในคลังกิลด์
+  - ใช้กับเกมภาษาไทยและอังกฤษ ทดสอบจริงแล้วกับเกมภาษาไทยที่จอ 1920x1080
+  - ไม่ต้องมี Exiled Exchange 2 ก็ใช้ได้ ถ้ามี จะอ่านชื่อไอเทมกับชื่อลีกจากที่นั่น
+    โดยไม่แก้ไฟล์ของ EE2 เลย EE2 อัปเดตแล้วโปรแกรมนี้จึงไม่หาย
+
+โปรแกรมทำอะไรกับเกม
+  ดูเฉพาะภาพบนหน้าจอเกม ไม่อ่านหน่วยความจำ ไม่แก้ไฟล์เกม และไม่กดปุ่มหรือคลิกแทนผู้เล่น
+  ข้อมูลคลังเก็บไว้ในเครื่องนี้เท่านั้น โปรแกรมติดต่อเพียง poe.ninja (ราคา) เว็บรูปของเกม
+  (web.poecdn.com) และ GitHub (ดูว่ามีรุ่นใหม่ไหม ปิดได้ที่ check_updates ใน config.json)
+  เป็นงานของแฟนเกม ไม่เกี่ยวข้องกับ Grinding Gear Games
+
+ถอนออก
+  Settings > Apps > EE2 Price Overlay > Uninstall (แบบ zip ให้ปิดโปรแกรมแล้วลบโฟลเดอร์)
+
+----------------------------------------------------------------------------------------------
+
+Shows what your items are worth on top of Path of Exile 2, with prices from poe.ninja.
+
+Start
+  1. Start "EE2 Price Overlay". A Divine Orb icon appears next to the clock. The first start takes a moment:
+     prices and item pictures are downloaded (about 13 MB).
+  2. Set the game to Windowed Fullscreen or Windowed (nothing can be drawn over exclusive Fullscreen).
+  3. Open your stash or inventory in the game. Prices appear by themselves.
+
+  Ctrl+Shift+E               hide or show while playing
+  Right-click the icon       all settings, and Quit
+
+Prices update by themselves
+  While the program is open it gets new prices from poe.ninja every 15 minutes, with or without the game (10, 30 or
+  60 in the menu). After a failure it tries again by itself. A new league is picked up automatically.
+
+Good to know
+  - "~" marks an estimate: uniques and tablets are counted as their cheapest version.
+  - Rares, waystones and anything not on poe.ninja have no price.
+  - The total covers the tabs you have opened. Scroll through a gem tab once. Quad tabs and the guild stash are not read.
+  - Works with the Thai and the English game. Tried in the real game only in Thai at 1920x1080.
+  - Exiled Exchange 2 is optional. When it is installed, item names and the league are read from it; its files are never changed.
+
+What it does with the game
+  It only looks at the picture of the game window. It does not read the game's memory, change its files, or press keys
+  or click for you. What it learns about your stash stays on this PC. It contacts poe.ninja (prices), web.poecdn.com
+  (item pictures) and GitHub (new version; turn off with check_updates in config.json).
+  Fan project, not affiliated with Grinding Gear Games.

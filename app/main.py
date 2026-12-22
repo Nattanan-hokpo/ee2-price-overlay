@@ -1,0 +1,280 @@
+"""EE2 Price Overlay: poe.ninja values for the ground, the stash and the inventory, next to Exiled Exchange 2."""
+import json, os, subprocess, sys, threading, time, urllib.request, webbrowser, winreg
+os.environ['QT_ENABLE_HIGHDPI_SCALING'] = '0'
+os.environ['OPENBLAS_NUM_THREADS'] = '2'             # more threads only fight with the game for the processor
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import text, win
+from PySide6.QtCore import QAbstractNativeEventFilter, QObject, QTimer, Signal
+from PySide6.QtGui import QAction, QActionGroup, QIcon
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+from overlay import Overlay
+from paths import APP, FROZEN, LOGS, ROOT
+from text import t as T
+from version import REPO, VERSION
+from worker import Worker
+
+NAME = 'EE2 Price Overlay'
+CFG = os.path.join(ROOT, 'config.json')
+DEFAULTS = dict(league='auto', language='auto', ee2_dir='auto', unit='div', show_ground=True, show_stash=True, show_inventory=True, show_session=True,
+                show_graph=True, hide_below_ex=0, refresh_minutes=15, slow=1.0, hotkey='Ctrl+Shift+E', check_updates=True)
+LIMITS = dict(refresh_minutes=(5, 1440), slow=(.5, 10), hide_below_ex=(0, 1e9))
+
+
+def log(msg):
+    p = os.path.join(LOGS, 'overlay.log')
+    try:
+        if os.path.exists(p) and os.path.getsize(p) > 500_000: os.replace(p, p + '.old')
+        open(p, 'a', encoding='utf-8').write(time.strftime('%Y-%m-%d %H:%M:%S ') + str(msg) + '\n')
+    except OSError: pass
+
+
+def load_cfg():
+    c = dict(DEFAULTS)
+    try:
+        d = json.load(open(CFG, encoding='utf-8-sig'))
+        for k, v in d.items():
+            if k in c and (type(v) is type(c[k]) or isinstance(c[k], (int, float)) and not isinstance(c[k], bool) and isinstance(v, (int, float)) and not isinstance(v, bool)): c[k] = v
+            elif k in c: log(f'config.json: {k} is not usable, using the default')
+    except FileNotFoundError: save_cfg(c)
+    except (OSError, ValueError, AttributeError) as e: log('config.json is not valid, using defaults: ' + str(e))
+    for k, (lo, hi) in LIMITS.items(): c[k] = max(lo, min(hi, c[k]))
+    return c
+
+
+def save_cfg(c):
+    try:
+        with open(CFG + '.tmp', 'w', encoding='utf-8') as f: json.dump({k: c[k] for k in DEFAULTS}, f, indent=2, ensure_ascii=False)
+        os.replace(CFG + '.tmp', CFG)
+    except OSError as e: log('config.json not saved: ' + str(e))
+
+
+def ee2_settings():
+    """The settings file of Exiled Exchange 2 (read only); empty when it is not installed."""
+    try: return json.load(open(os.path.join(os.environ['APPDATA'], 'exiled-exchange-2', 'apt-data', 'config.json'), encoding='utf-8'))
+    except Exception: return {}
+
+
+def game_language():
+    """The language line of the game's own settings file, e.g. 'th'."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders') as k: docs = os.path.expandvars(winreg.QueryValueEx(k, 'Personal')[0])
+        for line in open(os.path.join(docs, 'My Games', 'Path of Exile 2', 'poe2_production_Config.ini'), encoding='utf-8-sig', errors='ignore'):
+            if line.strip().lower().startswith('language='): return line.split('=', 1)[1].strip().lower()
+    except OSError: pass
+    return ''
+
+
+def pick_league():
+    """The league set in EE2 when it has prices, else the newest one on poe.ninja. '' when poe.ninja cannot be reached."""
+    import prices
+    try: names = prices.leagues()
+    except Exception as x: log('league list: ' + repr(x)); return ''
+    mine = ee2_settings().get('leagueId'); return mine if mine in names else names[0] if names else ''
+
+
+def find_ee2():
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(hive, r'Software\Microsoft\Windows\CurrentVersion\Uninstall') as k:
+                for i in range(winreg.QueryInfoKey(k)[0]):
+                    try:
+                        with winreg.OpenKey(k, winreg.EnumKey(k, i)) as s:
+                            if winreg.QueryValueEx(s, 'DisplayName')[0].startswith('Exiled Exchange 2'):
+                                d = os.path.dirname(winreg.QueryValueEx(s, 'UninstallString')[0].split('"')[1])
+                                if os.path.exists(os.path.join(d, 'resources', 'app.asar')): return d
+                    except (OSError, IndexError): pass
+        except OSError: pass
+    d = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Programs', 'Exiled Exchange 2'); return d if os.path.isdir(d) else ''
+
+
+def last_league():
+    """Offline start: the league whose prices were saved last."""
+    import glob
+    from paths import DATA
+    for p in sorted(glob.glob(os.path.join(DATA, 'prices_*.json')), key=os.path.getmtime, reverse=True): return os.path.basename(p)[7:-5].replace('_', ' ')
+    return ''
+
+
+def resolve(c):
+    """Fill the 'auto' values."""
+    r = dict(c)
+    if r['language'] == 'auto': r['language'] = ee2_settings().get('language') or game_language() or 'auto'
+    text.use('auto' if r['language'] == 'auto' else 'th' if r['language'] == 'th' else 'en')
+    if r['language'] == 'auto': r['language'] = 'th' if text._lang == 0 else 'en'
+    if r['league'] == 'auto': r['league'] = pick_league() or ee2_settings().get('leagueId') or last_league() or 'Standard'
+    if r['ee2_dir'] == 'auto': r['ee2_dir'] = find_ee2()
+    r['auto_league'] = pick_league if c['league'] == 'auto' else None
+    return r
+
+
+RUN = r'Software\Microsoft\Windows\CurrentVersion\Run'
+
+
+def autostart(on=None):
+    """Read or change 'Start with Windows' (this user only)."""
+    cmd = f'"{sys.executable}"' if FROZEN else f'"{sys.executable}" "{os.path.abspath(__file__)}"'
+    try:
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN, 0, winreg.KEY_READ | winreg.KEY_WRITE) as k:
+            if on: winreg.SetValueEx(k, NAME, 0, winreg.REG_SZ, cmd)
+            elif on is not None: winreg.DeleteValue(k, NAME)
+            return bool(winreg.QueryValueEx(k, NAME)[0])
+    except OSError: return False
+
+
+def newer(a, b):
+    n = lambda s: [int(x) for x in ''.join(c if c.isdigit() or c == '.' else ' ' for c in s).split()[0].split('.')] if any(c.isdigit() for c in s) else [0]
+    return n(a) > n(b)
+
+
+def latest_release():
+    """-> version tag on GitHub, or '' (none, offline, or the project is private)."""
+    try:
+        q = urllib.request.Request(f'https://api.github.com/repos/{REPO}/releases/latest', headers={'User-Agent': 'price-overlay', 'Accept': 'application/vnd.github+json'})
+        return json.loads(urllib.request.urlopen(q, timeout=15).read()).get('tag_name', '')
+    except Exception: return ''
+
+
+class Bus(QObject): state, release = Signal(object), Signal(str)
+
+
+class Hotkey(QAbstractNativeEventFilter):
+    """The hotkey is only taken while the game is in front, so other programs keep it."""
+    MODS = dict(alt=1, ctrl=2, shift=4, win=8)
+
+    def __init__(self, text, fn):
+        super().__init__(); self.fn, self.on = fn, False; self.mod = 0x4000; self.vk = 0
+        for p in text.lower().split('+'):
+            p = p.strip()
+            if p in self.MODS: self.mod |= self.MODS[p]
+            elif len(p) == 1: self.vk = ord(p.upper())
+            elif p[:1] == 'f' and p[1:].isdigit(): self.vk = 0x6F + int(p[1:])
+
+    def set(self, on):
+        if on != self.on and self.vk:
+            self.on = bool(win.u.RegisterHotKey(None, 0xE2, self.mod, self.vk)) if on else (win.u.UnregisterHotKey(None, 0xE2), False)[1]
+
+    def nativeEventFilter(self, kind, msg):
+        if kind == b'windows_generic_MSG':
+            m = win.W.MSG.from_address(int(msg))
+            if m.message == 0x0312 and m.wParam == 0xE2: self.fn(); return True, 0
+        return False, 0
+
+
+def main():
+    app = QApplication(sys.argv); app.setQuitOnLastWindowClosed(False); app.setApplicationName(NAME); app.setWindowIcon(QIcon(os.path.join(APP, 'overlay.ico')))
+    cfg = load_cfg()
+    if not win.single_instance():
+        text.use(cfg['language'] if cfg['language'] in ('th', 'en') else ee2_settings().get('language') or game_language() or 'auto'); QMessageBox.information(None, NAME, T('already')); return
+    run = resolve(cfg); log(f'start {VERSION}: league={run["league"]} language={run["language"]} ee2={"found" if run["ee2_dir"] else "not found"} frozen={FROZEN}')
+    bus = Bus(); ov = Overlay(run); wk = Worker(run, bus.state.emit, log); bus.state.connect(lambda s: ov.update_state(s, wk.prices.rates if wk.prices else {}))
+    tray = QSystemTrayIcon(QIcon(os.path.join(APP, 'overlay.ico'))); menu = QMenu(); found = ['']
+
+    def toggle(): wk.enabled = not wk.enabled; act_on.setChecked(wk.enabled)
+
+    def setv(k, v):
+        cfg[k] = run[k] = v; save_cfg(cfg)
+        if k == 'refresh_minutes': wk.wake()
+
+    def choice(title, key, opts, fn=None):
+        sub = menu.addMenu(title); grp = QActionGroup(sub)
+        for v, s in opts:
+            a = QAction(s, grp, checkable=True, checked=cfg[key] == v); a.triggered.connect(lambda _, v=v: (fn or setv)(key, v)); sub.addAction(a)
+        return sub
+    head = menu.addAction('...'); head.setEnabled(False)
+    get = menu.addAction(''); get.setVisible(False); get.triggered.connect(lambda: webbrowser.open(f'https://github.com/{REPO}/releases/latest')); menu.addSeparator()
+    act_on = QAction(T('show', cfg['hotkey']), menu, checkable=True, checked=True); act_on.triggered.connect(lambda c: setattr(wk, 'enabled', c)); menu.addAction(act_on)
+    for k in ('show_ground', 'show_stash', 'show_inventory', 'show_session', 'show_graph'):
+        a = QAction(T(k), menu, checkable=True, checked=cfg[k]); a.triggered.connect(lambda c, k=k: setv(k, c)); menu.addAction(a)
+    menu.addSeparator()
+    choice(T('unit'), 'unit', (('div', T('unit_div')), ('chaos', 'Chaos Orb'), ('ex', 'Exalted Orb'), ('auto', T('unit_auto'))))
+    choice(T('hide_below'), 'hide_below_ex', ((0, T('hide_none')), (1, '1 ex'), (5, '5 ex'), (20, '20 ex'), (100, '100 ex')))
+    choice(T('speed'), 'slow', ((1.0, T('normal')), (2.0, T('slow'))))
+    choice(T('refresh_every'), 'refresh_minutes', [(m, T('min', m)) for m in (10, 15, 30, 60)])
+
+    def league(_, v):
+        cfg['league'] = v; save_cfg(cfg); run['auto_league'] = pick_league if v == 'auto' else None
+        if v != 'auto': wk.want = v
+        else: threading.Thread(target=lambda: setattr(wk, 'want', pick_league() or None), daemon=True).start()
+    lm = menu.addMenu(T('league')); lg = QActionGroup(lm); leagues = []
+
+    def fill_leagues():
+        lm.clear()
+        for v, s in [('auto', T('auto_league', run['league']) if cfg['league'] == 'auto' else T('auto'))] + [(n, n) for n in leagues or [run['league']]]:
+            a = QAction(s, lg, checkable=True, checked=cfg['league'] == v); a.triggered.connect(lambda _, v=v: league(_, v)); lm.addAction(a)
+    lm.aboutToShow.connect(fill_leagues); fill_leagues()
+
+    def language(k, v): setv(k, v); restart()
+    choice(T('language'), 'language', (('auto', T('auto')), ('th', 'ไทย'), ('en', 'English')), language); menu.addSeparator()
+
+    def restart():
+        """Start again with the new language. The new process waits until this one has ended."""
+        env = {k: v for k, v in os.environ.items() if not k.startswith('_PYI') and k != '_MEIPASS2'}; env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'; env['EE2PO_WAIT'] = '1'
+        subprocess.Popen([sys.executable] if FROZEN else [sys.executable, os.path.abspath(__file__)], env=env, close_fds=True); app.quit()
+    menu.addAction(T('refresh_now')).triggered.connect(wk.refresh_now)
+    menu.addAction(T('reset_session')).triggered.connect(lambda: wk.store and wk.store.reset_session())
+
+    def export():
+        p = wk.store and wk.prices and wk.store.export(wk.prices.by_name, wk.prices.rates.get('exalted') or 0, T('csv_head'), T('bags'))
+        if p: subprocess.Popen(['explorer', '/select,', p])
+        else: QMessageBox.information(None, NAME, T('export_empty'))
+    menu.addAction(T('export')).triggered.connect(export)
+
+    def clear():
+        if QMessageBox.question(None, NAME, T('clear_ask')) == QMessageBox.Yes: wk.forget = True
+    menu.addAction(T('clear')).triggered.connect(clear); menu.addSeparator()
+    auto = QAction(T('autostart'), menu, checkable=True, checked=autostart()); auto.triggered.connect(lambda c: auto.setChecked(autostart(c))); menu.addAction(auto)
+    menu.addAction(T('folder')).triggered.connect(lambda: os.startfile(ROOT)); menu.addAction(T('quit')).triggered.connect(app.quit)
+    seen = dict(ready=False, first=False)
+
+    bye = win.quit_event()
+
+    def tick():
+        if win.is_set(bye): app.quit(); return
+        p = wk.prices; hm = lambda x: time.strftime('%H:%M', time.localtime(x)); s = wk.status
+        if p and p.time: s += ' · ' + T('price_at', hm(p.time), hm(max(time.time(), p.due(run['refresh_minutes']))))
+        head.setText(f'{run["league"]} · {s}'); tray.setToolTip(f'{NAME} {VERSION}\n{s}'[:127]); g = win.u.GetForegroundWindow(); hk.set(bool(g) and 'pathofexile' in win.exe_of(g))
+        if not seen['ready'] and p and p.time and wk.book_version >= 0:
+            seen['ready'] = True
+            if seen['first']: tray.showMessage(NAME, T('hello'), tray.icon(), 8000)
+        elif not seen['first'] and p and not p.time: seen['first'] = True; tray.showMessage(NAME, T('first'), tray.icon(), 6000)
+
+    def background():
+        """League list for the menu, and once a day a look for a newer version."""
+        while not wk.stop.is_set():
+            try:
+                import prices; leagues[:] = prices.leagues()
+            except Exception: pass
+            v = latest_release() if cfg['check_updates'] else ''
+            if v and newer(v, VERSION): bus.release.emit(v)
+            wk.stop.wait(86400 if leagues else 600)
+
+    def release(v):
+        get.setText(T('get_version', v)); get.setVisible(True)
+        if found[0] != v: found[0] = v; tray.showMessage(NAME, T('new_version', v), tray.icon(), 8000)
+    bus.release.connect(release); tray.messageClicked.connect(lambda: found[0] and webbrowser.open(f'https://github.com/{REPO}/releases/latest'))
+    hk = Hotkey(cfg['hotkey'], toggle); app.installNativeEventFilter(hk); tm = QTimer(); tm.timeout.connect(tick); tm.start(700); menu.aboutToShow.connect(tick)
+    tray.setContextMenu(menu); tray.show(); wk.start(); threading.Thread(target=background, daemon=True).start(); log('running')
+    app.exec(); hk.set(False); wk.stop.set(); wk.reload.set(); wk.join(5); tray.hide(); log('exit')
+
+
+def self_test():
+    """--self-test: load every part once without a window or the network, to check a build. Exit code 0 = good."""
+    import numpy as np, names
+    from ocr import Ocr
+    from scan import Scanner
+    n, i = names.load('', 'th'); s = Scanner(Ocr()); im = np.zeros((1080, 1920, 3), np.uint8)
+    ok = len(n) > 1000 and s.panels.is_open(im, 'stash') == 0 and isinstance(s.ocr.read([im[:48, :200]])[0][0], str) and os.path.exists(os.path.join(APP, 'overlay.ico'))
+    log(f'self-test {VERSION}: names={len(n)} ok={ok}'); return 0 if ok else 1
+
+
+if __name__ == '__main__':
+    try:
+        if '--self-test' in sys.argv: sys.exit(self_test())
+        if '--quit' in sys.argv: sys.exit(0 if win.ask_to_quit() else 1)
+        if os.environ.pop('EE2PO_WAIT', ''):
+            for _ in range(40):                                  # restarted from the menu: let the old one finish
+                if win.free(): break
+                time.sleep(.25)
+        main()
+    except Exception:
+        import traceback; log(traceback.format_exc()); raise

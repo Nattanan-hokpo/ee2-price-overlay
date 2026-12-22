@@ -1,0 +1,43 @@
+# EE2 Price Overlay
+
+แสดงมูลค่าของใน Path of Exile 2 บนหน้าจอเกม ทั้งของบนพื้น คลัง และกระเป๋า ด้วยราคาจาก poe.ninja ที่อัปเดตเอง
+<br>Item values on top of Path of Exile 2 (ground, stash, inventory), with prices from poe.ninja that keep themselves up to date.
+
+![ตัวอย่าง](docs/example.png)
+
+*ภาพตัวอย่างวาดขึ้นจากชุดทดสอบ ไม่ใช่คลังจริง / drawn by the test tools, not a real stash*
+
+## ติดตั้ง / Install
+
+1. โหลด `EE2-Price-Overlay-Setup-x.y.z.exe` จากหน้า [Releases](../../releases/latest) แล้วเปิด ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ
+2. ตัวติดตั้งไม่ได้เซ็นชื่อผู้เผยแพร่ Windows อาจขึ้น "Windows protected your PC" เทียบค่า SHA-256 กับ `SHA256.txt` ในหน้าเดียวกันได้ก่อนเปิด
+3. ไม่อยากติดตั้ง ใช้ไฟล์ `Portable` (.zip) แตกไฟล์แล้วเปิด `EE2 Price Overlay.exe`
+
+The installer is not code-signed, so Windows may warn about an unknown publisher; compare it with `SHA256.txt` first. Windows 10 (1809) or later, 64-bit.
+
+วิธีใช้และข้อจำกัดทั้งหมดอยู่ใน [README.txt](README.txt) / Usage and limits: [README.txt](README.txt)
+
+## สำหรับคนแก้โค้ด / Development
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt -r requirements-build.txt
+.venv\Scripts\python app\main.py                                      # run
+.venv\Scripts\python -m unittest discover -s tests                    # tests, no game or network needed
+.venv\Scripts\python tests\check_vision.py 8                          # recognition on drawn stash tabs (after one start)
+.venv\Scripts\pyinstaller --noconfirm --distpath dist --workpath build tools\overlay.spec
+```
+
+| | |
+|---|---|
+| `app/worker.py` | background loop: prices on a schedule, looks at the game, decides what to show |
+| `app/prices.py` | poe.ninja prices and pictures (only changed lists are sent again) |
+| `app/scan.py`, `icons.py`, `glyphs.py`, `panels.py` | stash and inventory: slots, icons, counts, tiers |
+| `app/ground.py`, `ocr.py`, `names.py` | labels on the ground |
+| `app/store.py` | remembered tabs, history, export |
+| `app/overlay.py`, `main.py`, `text.py` | drawing, tray menu, Thai and English texts |
+
+ออกรุ่นใหม่ / New release: change `VERSION` in `app/version.py` and `tools/release-notes.md`, then push a tag `vX.Y.Z`. GitHub builds the installer.
+รายชื่อไอเทมสำรอง / Fallback item names: `python tools/make_names.py <EE2 folder>`.
+
+Third-party work: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). Fan project, not affiliated with Grinding Gear Games, poe.ninja or Exiled Exchange 2.

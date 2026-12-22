@@ -1,0 +1,142 @@
+"""Prices and icons from poe.ninja (PoE2). Everything is kept in data/, refreshed in the background."""
+import base64, hashlib, json, os, re, threading, time, urllib.error, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from paths import DATA, ICONS, UICONS
+
+API = 'https://poe.ninja/poe2/api/'
+UA = {'User-Agent': 'Mozilla/5.0 (price-overlay)', 'Accept': 'application/json'}
+EXCHANGE = ['Currency', 'Fragments', 'Abyss', 'UncutGems', 'LineageSupportGems', 'Essences', 'SoulCores', 'Idols', 'Runes',
+            'Ritual', 'Expedition', 'Delirium', 'Breach', 'Verisium']
+UNIQUES = ['UniqueWeapons', 'UniqueArmours', 'UniqueAccessories', 'UniqueFlasks', 'UniqueCharms', 'UniqueJewels',
+           'UniqueSanctumRelics', 'UniqueTablets', 'PrecursorTablets']
+
+
+def _get(url, timeout=20):
+    return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout).read()
+
+
+_seen = {}                 # url -> (etag, parsed answer): an unchanged list is not sent again
+
+
+def _json(url):
+    old = _seen.get(url); h = dict(UA)
+    if old: h['If-None-Match'] = old[0]
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=20) as r: d = json.loads(r.read()); tag = r.headers.get('ETag')
+    except urllib.error.HTTPError as e:
+        if e.code == 304 and old: return old[1]
+        raise
+    if tag: _seen[url] = (tag, d)
+    return d
+
+
+def leagues():
+    return [l['name'] for l in _json(API + 'data/index-state')['economyLeagues']]
+
+
+def _icon_meta(url):
+    """Official icon urls carry their size in cells: {"w":2,"h":3,...}"""
+    try:
+        part = url.split('/image/')[1].split('/')[0]; d = json.loads(base64.b64decode(part + '=' * (-len(part) % 4)))[2]
+        return int(d.get('w', 1)), int(d.get('h', 1))
+    except Exception:
+        return 1, 1
+
+
+class Prices:
+    def __init__(self, league, log=print):
+        self.league, self.log = league, log
+        self.file = os.path.join(DATA, 'prices_' + re.sub(r'\W+', '_', league) + '.json')
+        self.items, self.rates, self.by_name, self.time, self.version = [], {}, {}, 0, 0
+        self.lock = threading.Lock(); self.error = None; self.fails, self.next, self.todo = 0, 0, 0
+        try:
+            with open(self.file, encoding='utf-8') as f: self._use(json.load(f))
+        except Exception: pass
+
+    def _use(self, d):
+        by = {i['name']: i for i in d['items'] if i['kind'] == 'x'}
+        for i in sorted(d['items'], key=lambda i: (i.get('n', 9) < 3, i['value'])):      # cheapest variant that is really listed
+            if i['kind'] != 'x': by.setdefault(i['name'], i)
+        self.items, self.rates, self.by_name, self.time = d['items'], d['rates'], by, d['time']          # read by another thread: complete or not at all
+        self.version += 1
+
+    def due(self, minutes):
+        """Time of the next automatic refresh. After a failure: again in 1, 2, 4, ... at most 15 minutes."""
+        return self.next if self.fails else self.time + minutes * 60
+
+    def update(self):
+        """One automatic refresh; never raises."""
+        try: ok = self.refresh()
+        except Exception as e: ok = False; self.error = repr(e); self.log('price refresh: ' + self.error)
+        self.fails = 0 if ok else self.fails + 1; self.next = time.time() + min(60 * 2 ** (self.fails - 1), 900) if self.fails else 0
+        return ok
+
+    def refresh(self):
+        lg = urllib.parse.quote(self.league); items, rates = [], {}; failed = []
+
+        def one(job):
+            kind, t = job
+            path = 'exchange/current/overview' if kind == 'x' else 'stash/current/item/overview'
+            for k in range(3):
+                try: return _json(f'{API}economy/{path}?league={lg}&type={t}')
+                except Exception as e: err = e; time.sleep(1 + k)
+            failed.append(f'{t}: {err}'); return None
+        jobs = [('x', t) for t in EXCHANGE] + [('u', t) for t in UNIQUES]
+        with ThreadPoolExecutor(3) as ex: res = list(ex.map(one, jobs))
+        for (kind, t), d in zip(jobs, res):
+            if not d or not d.get('lines'): continue
+            core = d.get('core', {}); r = core.get('rates', {}); prim = core.get('primary', 'divine')
+            f = 1.0 if prim == 'divine' else 1.0 / r['divine'] if r.get('divine') else None      # -> value in divine
+            if f is None: continue
+            if t == 'Currency' and prim == 'divine': rates = {'exalted': r.get('exalted'), 'chaos': r.get('chaos')}
+            if kind == 'x':
+                val = {l['id']: l for l in d['lines']}
+                for i in d['items']:
+                    l = val.get(i['id'])
+                    if not l or l.get('primaryValue') is None: continue
+                    items.append(dict(kind='x', cat=t, name=i['name'], value=l['primaryValue'] * f, chg=(l.get('sparkline') or {}).get('totalChange'), w=1, h=1, url=i['image'],
+                                      icon='icons/' + re.sub(r'[^a-z0-9.]+', '_', i['image'].split('/items/')[-1].lower())))
+            else:
+                clean = {l['name'] for l in d['lines'] if not l.get('corrupted')}
+                for l in d['lines']:
+                    if l.get('primaryValue') is None or l.get('corrupted') and l['name'] in clean: continue      # some exist only corrupted
+                    w, h = _icon_meta(l['icon'])
+                    items.append(dict(kind='t' if t == 'PrecursorTablets' else 'u', cat=t, name=l['name'], base=l.get('baseType'),
+                                      variant=l.get('variant'), n=l.get('listingCount', 0), value=l['primaryValue'] * f, chg=(l.get('sparkLine') or {}).get('totalChange'), w=w, h=h, url=l['icon'],
+                                      icon='icons_unique/' + hashlib.sha1(l['icon'].encode()).hexdigest()[:16] + '.png'))
+        if sum(i['kind'] == 'x' for i in items) < 100 or not rates.get('exalted'):
+            self.error = '; '.join(failed) or 'poe.ninja returned no data'; self.log('price refresh failed: ' + self.error); return False
+        if failed and self.items:                              # keep the old numbers of a category that failed
+            got = {i['cat'] for i in items}; items += [i for i in self.items if i['cat'] not in got]
+        self._icons(items)
+        d = dict(items=items, rates=rates, time=time.time()); tmp = self.file + '.tmp'
+        
+        with open(tmp, 'w', encoding='utf-8') as f: json.dump(d, f, ensure_ascii=False)
+        os.replace(tmp, self.file)
+        with self.lock: self._use(d)
+        self.error = '; '.join(failed) or None
+        self.log(f'prices: {len(items)} items, 1 div = {rates["exalted"]} ex' + (f', failed {failed}' if failed else '')); return True
+
+    def _icons(self, items):
+        todo = {i['icon']: i['url'] for i in items if not os.path.exists(os.path.join(DATA, i['icon']))}
+
+        def dl(kv):
+            try:
+                b = _get(kv[1]); p = os.path.join(DATA, kv[0])
+                with open(p + '.tmp', 'wb') as f: f.write(b)
+                os.replace(p + '.tmp', p)
+            except Exception as e: self.log(f'icon failed {kv[1][-60:]}: {e}')
+            self.todo -= 1
+        if todo:
+            self.todo = len(todo)
+            with ThreadPoolExecutor(6) as ex: list(ex.map(dl, todo.items()))
+
+    def decoys(self, icons):
+        """Icons of items without a price, so that they are not mistaken for a priced look-alike. -> file paths"""
+        art = lambda u: os.path.splitext(u.split('/')[-1])[0].lower()
+        priced = {art(i['url']) for i in self.items}; names = {i['name'] for i in self.items}; out, todo = [], {}
+        for url, name in icons.items():
+            if name in names or art(url) in priced: continue
+            rel = 'icons_decoy/' + hashlib.sha1(url.encode()).hexdigest()[:16] + '.png'; out.append(rel); todo[rel] = url
+        self._icons([dict(icon=k, url=v) for k, v in todo.items()])
+        return [p for p in (os.path.join(DATA, r) for r in out) if os.path.exists(p)]

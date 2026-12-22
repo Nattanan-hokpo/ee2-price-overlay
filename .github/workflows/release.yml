@@ -1,0 +1,60 @@
+name: Build
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt -r requirements-build.txt
+      - name: Tests
+        run: python -X utf8 -W ignore -m unittest discover -s tests -v
+      - name: Version
+        id: v
+        shell: bash
+        run: |
+          v=$(python -c "import sys; sys.path.insert(0, 'app'); import version; print(version.VERSION)")
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$v" ]]; then echo "tag $GITHUB_REF_NAME does not match version $v"; exit 1; fi
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+      - name: Program
+        run: pyinstaller --noconfirm --log-level WARN --distpath dist --workpath build tools/overlay.spec
+      - name: Check the program
+        shell: pwsh
+        run: |
+          $p = Start-Process "dist\EE2 Price Overlay\EE2 Price Overlay.exe" --self-test -PassThru -Wait
+          Get-Content "dist\EE2 Price Overlay\logs\overlay.log"
+          Remove-Item -Recurse "dist\EE2 Price Overlay\logs", "dist\EE2 Price Overlay\data"
+          exit $p.ExitCode
+      - name: Installer and zip
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=${{ steps.v.outputs.v }}" tools\installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item README.txt "dist\EE2 Price Overlay\"
+          Compress-Archive "dist\EE2 Price Overlay" "dist\EE2-Price-Overlay-Portable-${{ steps.v.outputs.v }}.zip"
+          Get-ChildItem dist -File | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content dist\SHA256.txt
+          Get-Content dist\SHA256.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/SHA256.txt
+          retention-days: 7
+          compression-level: 0
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.exe dist/*.zip dist/SHA256.txt --repo "$GITHUB_REPOSITORY" --title "EE2 Price Overlay ${{ steps.v.outputs.v }}" --notes-file tools/release-notes.md

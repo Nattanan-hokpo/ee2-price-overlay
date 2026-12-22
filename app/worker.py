@@ -1,0 +1,219 @@
+"""Background loop: look at the game a few times per second and publish what should be drawn."""
+import threading, time, traceback
+import numpy as np, cv2
+from ctypes import wintypes as W
+import names, win
+from ground import Ground
+from ocr import Ocr
+from panels import CELL, INV, STASH
+from prices import Prices
+from scan import Book, Scanner
+from store import Store
+from text import t as T
+
+H = 1080
+STASH_TITLES, OTHER_TITLES = ('คลังเก็บของ', 'stash'), ('คลังเก็บของกิลด์', 'คลังกิลด์', 'guild stash', 'ค้าขาย')
+
+
+def tally(items):
+    d = {}
+    for i in items: d[i['name']] = d.get(i['name'], 0) + i['n']
+    return d
+
+
+class Worker(threading.Thread):
+    def __init__(self, cfg, publish, log):
+        super().__init__(daemon=True); self.cfg, self.publish, self.log = cfg, publish, log
+        self.stop, self.reload = threading.Event(), threading.Event(); self.status = T('starting'); self.want = None; self.prices = None; self.forget = False; self.book_version = -1; self.now = False
+        self.caches, self.inv_cache, self.cur, self.settle, self.last = {}, {}, None, 0, None; self.enabled = True
+        self.title_ok = None; self.store = None; self.ms = 0; self.logged = set(); self.gbox, self.gfull = None, 0
+
+    # ---- prices ------------------------------------------------------------------------------------------------
+    def value(self, items):
+        b = self.prices.by_name; return sum(b[k]['value'] * n for k, n in items.items() if k in b)
+
+    def _price_loop(self):
+        """Runs as long as the program is open, with or without the game: new prices every refresh_minutes, sooner after a failure."""
+        checked = time.time()
+        while not self.stop.is_set():
+            p = self.prices
+            self.reload.clear()
+            if self.now or time.time() >= p.due(self.cfg['refresh_minutes']): self.now = False; p.update()
+            if time.time() - checked > 3600 and self.cfg.get('auto_league'):          # a new league has started, or EE2 was set to another one
+                checked = time.time(); lg = self.cfg['auto_league']()
+                if lg and lg != p.league: self.want = lg
+            self.reload.wait(max(1, min(60, p.due(self.cfg['refresh_minutes']) - time.time())))
+
+    def wake(self): self.reload.set()                      # look at the schedule again
+
+    def refresh_now(self): self.now = True; self.reload.set()
+
+    def _switch(self):
+        lg, self.want = self.want, None
+        if not lg or lg == self.prices.league: return
+        self.store.save(); self.log('league: ' + lg); self.cfg['league'] = lg; self.store = Store(lg); self.prices = Prices(lg, self.log); self.book_version = -1
+        self.cur, self.caches, self.inv_cache = None, {}, {}; self.reload.set()
+
+    def _waiting(self):
+        p = self.prices; return T('icons', p.todo) if p.todo > 0 else T('no_prices') if p.fails else T('loading')
+
+    def _book(self):
+        if self.prices.version == self.book_version: return
+        v = self.prices.version; self.scan.book = Book(self.prices, self.prices.decoys(self.icon_names)); self.book_version = v
+        self.ground = Ground(self.ocr, names.NameIndex(self.names, self.prices.by_name)); self.caches, self.inv_cache = {}, {}
+        self.store.note(self.value); self.log(f'book ready: {self.scan.book.one.K} icons')
+
+    # ---- main loop ---------------------------------------------------------------------------------------------
+    def run(self):
+        try:
+            cv2.setNumThreads(2); win.k.SetPriorityClass(W.HANDLE(-1), 0x4000)          # below normal: the game goes first
+            self.ocr = Ocr(); self.scan = Scanner(self.ocr); self.names, self.icon_names = names.load(self.cfg['ee2_dir'], self.cfg['language'])
+            self.prices = Prices(self.cfg['league'], self.log); self.store = Store(self.cfg['league']); self.book_version = -1
+            threading.Thread(target=self._price_loop, daemon=True).start()
+        except Exception: self.log(traceback.format_exc()); self.status = T('failed'); return
+        cap, hwnd, errs = win.Capture(), None, 0; self.saved = time.time()
+        while not self.stop.is_set():
+            wait = .3
+            try:
+                if self.want: self._switch()
+                if self.forget: self.forget = False; self.store.clear(); self.caches.clear(); self.cur = None
+                if not self.prices.time: self.status = self._waiting(); self._out(None); time.sleep(.5); continue
+                self._book(); self.store.roll()
+                if not hwnd or not win.u.IsWindow(hwnd): hwnd = win.find_game()
+                r = win.rect(hwnd) if hwnd else None
+                if not r: self.status = T('wait_game'); self._save(); self._out(None); time.sleep(1.5); continue
+                if win.u.GetForegroundWindow() != hwnd or not self.enabled: self.status = T('ready'); self._save(); self._out(None); time.sleep(.25); continue
+                t = time.perf_counter(); img = cap.grab(hwnd, r[2], r[3])
+                if img is not None:
+                    s = r[3] / H
+                    if r[3] != H: img = cv2.resize(img, (round(r[2] / s), H), interpolation=cv2.INTER_AREA if s > 1 else cv2.INTER_CUBIC)
+                    cx, cy = win.cursor(); st = self.look(img, ((cx - r[0]) / s, (cy - r[1]) / s)); st['rect'], st['scale'] = r, s
+                    self.status = T('ready'); self._out(st); self.ms = .8 * self.ms + .2 * (time.perf_counter() - t) * 1e3
+                    wait = .03 if st['ground'] else .11 if st['stash'] or st['inv'] else .3
+                self._save()
+                errs = 0
+            except Exception:
+                errs += 1
+                if errs < 4: self.log(traceback.format_exc())
+                hwnd = None; wait = 1
+            time.sleep(wait * self.cfg['slow'])
+        self.store.save(); cap.close()
+
+    def _save(self):
+        if time.time() - self.saved > 10: self.store.save(); self.saved = time.time()
+
+    def _out(self, st):
+        if st is not None or self.last is not None: self.last = st; self.publish(st)
+
+    # ---- one frame ---------------------------------------------------------------------------------------------
+    def look(self, img, cur):
+        W = img.shape[1]; P = self.scan.panels; st = dict(stash=None, inv=None, ground=[])
+        so = P.is_open(img, 'stash'); io = P.is_open(img, 'inv')
+        if so and self.cfg['show_stash']: st['stash'] = self._stash(img, cur, so == 2)
+        if not so: self.cur = None; self.title_ok = None
+        if io and self.cfg['show_inventory']: st['inv'] = self._inv(img, cur, W)
+        if self.cfg['show_ground'] and not (so and io):
+            x0, x1 = 668 if so else 0, W - 665 if io else W
+            y0, y1 = 40, 880; now = time.time(); box = self.gbox
+            if box and now - self.gfull < .3:                                    # between full looks only follow the labels that are there
+                x0, x1, y0, y1 = max(x0, box[0] - 130), min(x1, box[1] + 130), max(y0, box[2] - 100), min(y1, box[3] + 100)
+            else: self.gfull = now
+            res = [dict(i, x=i['x'] + x0, y=i['y'] + y0) for i in self.ground.read(img[y0:y1, x0:x1])] if x1 - x0 > 60 and y1 - y0 > 40 else []
+            self.gbox = (min(i['x'] for i in res), max(i['x'] + i['w'] for i in res), min(i['y'] for i in res), max(i['y'] + i['h'] for i in res)) if res else None
+            b = self.prices.by_name
+            for t in self.ground.fresh:
+                if t not in self.logged and len(self.logged) < 3000: self.logged.add(t); self.log('label: ' + t)
+            self.ground.fresh = []
+            for i in res:
+                if i['name'] in b: st['ground'].append(dict(i, value=b[i['name']]['value'] * i['n'], approx=b[i['name']]['kind'] != 'x'))
+        if self.cfg['show_session'] and self.store.base_inv is not None: st['session'] = (self.store.gain(self.value), time.time() - self.store.start)
+        return st
+
+    def _stash(self, img, cur, header):
+        P = self.scan.panels
+        if self.title_ok is None:
+            if not header: return None                                          # a tooltip hides the title: wait until it can be read
+            t = names.norm(self.ocr.read([img[60:87, 236:428]])[0][0]); n = names.difflib.SequenceMatcher
+            sim = lambda l: max(n(None, t, names.norm(x)).ratio() for x in l); a = sim(STASH_TITLES); self.title_ok = a > .7 and a > sim(OTHER_TITLES); self.log(f'panel title "{t}" stash={self.title_ok}')
+        if not self.title_ok: return None                                       # vendor, guild stash, ...
+        r = P.active_tab(img); tip = 5 < cur[0] < 655 and 125 < cur[1] < 765
+        if r is not None and tip and self.cur and not self.store.known(cv2.cvtColor(img[98:117, r[0]:r[1]], cv2.COLOR_BGR2GRAY)): r = None     # strip partly hidden
+        if r is None and tip and self.cur: return self._tab_state(img, cur, self.cur)
+        if r is None: return self._stash_state(None, [])
+        lab = cv2.cvtColor(img[98:117, r[0]:r[1]], cv2.COLOR_BGR2GRAY)
+        t = self.store.tab(lab, lambda: self.ocr.read([cv2.resize(img[97:119, r[0]:r[1]], None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)])[0][0].strip(' |[]()') or '?')
+        if self.cur is None or self.cur['id'] != t['id']: self.cur, self.settle = t, time.time(); self.caches.setdefault(t['id'], {}).pop('gmax', None)
+        return self._tab_state(img, cur, t)
+
+    def _tab_state(self, img, cur, t):
+        P = self.scan.panels; c = self.caches.setdefault(t['id'], {}); over = 5 < cur[0] < 655 and 90 < cur[1] < 765; tip = over and cur[1] > 125 and self._hovering(img, cur, STASH['x0'], STASH['y0'], c)
+        if tip and c.get('done'):                                                # a tooltip hides cells: keep what we know
+            return self._stash_state(t, [i for i in c['items'] if self._same(img, i, c)])
+        g = cv2.cvtColor(img[120:765, :660], cv2.COLOR_BGR2GRAY); blank = float(g[20:, 20:640].std()) < 6
+        if blank:                                                                # still loading, or really empty
+            if time.time() - self.settle > 2.5 and c.get('done'): c['items'] = []; self.store.put(t, {}, 0)
+            return self._stash_state(t, [])
+        if P.is_grid(g, STASH['x0'], STASH['y0'] - 120, 12, 12) > .6: c['grid'] = True
+        elif over and c.get('grid'): return self._stash_state(t, [i for i in c['items'] if self._same(img, i, c)] if c.get('done') else [])     # a tooltip hides the lines
+        else: c['grid'] = False
+        quad = c['grid'] and P.is_grid(g, STASH['x0'], STASH['y0'] - 120, 12, 12, True) > .6
+        if quad: return dict(self._stash_state(t, []), quad=True)                   # its numbers are too small to be read reliably: no value is better than a wrong one
+        if c['grid']: items = self.scan.grid(img, STASH['x0'], STASH['y0'], 12, 12, c); got = tally(items)
+        else:
+            items = self.scan.slots(img, c); got = tally(items)
+            if len(items) + c.get('unpriced', 0) < 6:
+                gem = self.scan.gem_tab(img, c)
+                if len(gem) >= len(items): items = gem; got = dict(c.get('gmax', {})); c['unpriced'] = 0
+        if over and c.get('done') and self._lost(c['items'], items): return self._stash_state(t, [i for i in c['items'] if self._same(img, i, c)])
+        c['items'], c['done'] = items, not tip
+        for i in items: i['ref'] = self._thumb(img, i)
+        if time.time() - self.settle > .25 and not tip: self.store.put(t, got, c.get('unpriced', 0)); self.store.note(self.value)
+        return self._stash_state(t, items)
+
+    @staticmethod
+    def _lost(old, new):
+        """Several items gone in one look while the mouse is on the panel: something is drawn over them, nobody moves items that fast."""
+        n = {(round(i['x']), round(i['y'])) for i in new}; return sum((round(i['x']), round(i['y'])) not in n for i in old) >= 3
+
+    def _hovering(self, img, cur, x0, y0, c):
+        """The mouse is on an item, so its tooltip may hide other slots (with or without a price of its own)."""
+        x, y = (int(round(o + int((q - o) // CELL) * CELL)) for q, o in zip(cur, (x0, y0))); k = int(CELL)
+        if c.get('occ') is None:                                                 # special tabs have slots in other places
+            for i in c.get('items', []):
+                if i['x'] <= cur[0] <= i['x'] + i['w'] and i['y'] <= cur[1] <= i['y'] + i['h']: x, y = int(i['x']), int(i['y']); break
+        a = img[max(0, y) + 3:y + k - 3, max(0, x) + 3:x + k - 3]
+        return a.size > 0 and bool(self.scan.occupied(a.astype(np.float32)))
+
+    @staticmethod
+    def _thumb(img, i):
+        x, y, w, h = (int(round(i[k])) for k in 'xywh'); return cv2.resize(img[max(0, y):y + h, max(0, x):x + w], (6, 6), interpolation=cv2.INTER_AREA).astype(np.float32)
+
+    def _same(self, img, i, c):
+        return 'ref' in i and np.abs(self._thumb(img, i) - i['ref']).mean() < 9
+
+    def _stash_state(self, t, items):
+        b = self.prices.by_name; tabs = [(x['name'], self.value(x['items']), x is t) for x in self.store.tabs if x['time']]; al = {}
+        for x in self.store.tabs:
+            for k, n in x['items'].items(): al[k] = al.get(k, 0) + n
+        top = sorted(((b[k]['value'] * n, k, n) for k, n in al.items() if k in b), reverse=True)
+        return dict(items=self._priced(items), tabs=tabs, total=sum(v for _, v, _ in tabs), unpriced=sum(x['unpriced'] for x in self.store.tabs),
+                    top=[(k, n, v, b[k]['icon'], b[k].get('chg')) for v, k, n in top[:8]], more=(max(0, len(top) - 8), sum(v for v, _, _ in top[8:])),
+                    today=self.store.gain_today(self.value), hist=[p for p in self.store.hist if time.time() - p[0] < 7 * 86400], age=time.time() - self.prices.time)
+
+    def _priced(self, items):
+        b = self.prices.by_name; return [dict(x=i['x'], y=i['y'], w=i['w'], h=i['h'], value=b[i['name']]['value'] * i['n'], approx=i['approx'], low=i.get('low')) for i in items if i['name'] in b]
+
+    def _inv(self, img, cur, W):
+        c = self.inv_cache; x0 = W + INV['x0']; worn = W - 660 < cur[0] < W and 95 < cur[1] < 585                  # tooltips of worn items can reach down to the slots
+        tip = worn or x0 < cur[0] < W and INV['y0'] < cur[1] < INV['y0'] + 5 * CELL and self._hovering(img, cur, x0, INV['y0'], c)
+        if tip and c.get('done'): items = [i for i in c['items'] if self._same(img, i, c)]
+        else:
+            items = self.scan.grid(img, x0, INV['y0'], 12, 5, c)
+            if c.get('done') and cur[0] > x0 - 20 and self._lost(c['items'], items): items = [i for i in c['items'] if self._same(img, i, c)]
+            else:
+                c['items'], c['done'] = items, not tip
+                for i in items: i['ref'] = self._thumb(img, i)
+                if not tip: self.store.put_inv(tally(items))
+        b = self.prices.by_name; al = self.store.inv or {}; top = sorted(((b[k]['value'] * n, k, n) for k, n in al.items() if k in b), reverse=True)
+        return dict(items=self._priced(items), total=self.value(al), unpriced=c.get('unpriced', 0), top=[(k, n, v, b[k]['icon'], None) for v, k, n in top[:6]],
+                    more=(max(0, len(top) - 6), sum(v for v, _, _ in top[6:])))

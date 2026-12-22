@@ -1,0 +1,10 @@
+.venv/
+build/
+dist/
+data/
+logs/
+exports/
+config.json*
+__pycache__/
+*.pyc
+.write-test
