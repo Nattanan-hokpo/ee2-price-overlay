@@ -255,6 +255,7 @@ def main():
     hk = Hotkey(cfg['hotkey'], toggle); app.installNativeEventFilter(hk); tm = QTimer(); tm.timeout.connect(tick); tm.start(700); menu.aboutToShow.connect(tick)
     tray.setContextMenu(menu); tray.show(); wk.start(); threading.Thread(target=background, daemon=True).start(); log('running')
     app.exec(); hk.set(False); wk.stop.set(); wk.reload.set(); wk.join(5); tray.hide(); log('exit')
+    os._exit(0)                                              # everything is saved; background threads must not outlive the window system
 
 
 def self_test():
