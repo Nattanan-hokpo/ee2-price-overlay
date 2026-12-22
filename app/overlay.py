@@ -97,7 +97,7 @@ class Tags(Glass):
 class Overlay(Glass):
     def __init__(self, cfg):
         super().__init__(); self.cfg, self.st, self.rates, self.img = cfg, None, {}, {}
-        self.probe, self.nudge = None, None                          # is the mouse on an item? / look at the game now
+        self.probe, self.nudge, self.hold = None, None, lambda: False          # is the mouse on an item? / look at the game now / is the price check open?
         self.tucked, self.hot = False, 0; self.eye = QTimer(self); self.eye.setInterval(25); self.eye.timeout.connect(self.peek)
 
     def peek(self):
@@ -105,7 +105,7 @@ class Overlay(Glass):
         st = self.st
         if not st or not self.probe: return
         (cx, cy), (x, y, _, _), s = win.cursor(), st['rect'], st['scale']; now = time.monotonic()
-        if self.probe(((cx - x) / s, (cy - y) / s)): self.hot = now; tuck = True
+        if self.hold() or self.probe(((cx - x) / s, (cy - y) / s)): self.hot = now; tuck = True
         else: tuck = self.tucked and now - self.hot < .15           # between two items the cards would only flicker
         if tuck != self.tucked:
             self.tucked = tuck; self.update()

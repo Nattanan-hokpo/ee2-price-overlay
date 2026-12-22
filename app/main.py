@@ -7,16 +7,20 @@ import text, win
 from PySide6.QtCore import QAbstractNativeEventFilter, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QLabel, QMenu, QMessageBox, QSystemTrayIcon, QVBoxLayout
+from hover import Hover
 from overlay import Overlay, Tags
+from panel import Panel
 from paths import APP, FROZEN, LOGS, ROOT
 from text import t as T
+from trade import Market
 from version import REPO, VERSION
 from worker import Worker
 
 NAME = 'EE2 Price Overlay'
 CFG = os.path.join(ROOT, 'config.json')
 DEFAULTS = dict(league='auto', language='auto', ee2_dir='auto', unit='div', show_ground=True, show_stash=True, show_inventory=True, show_session=True,
-                show_graph=True, hide_below_ex=0, refresh_minutes=15, slow=1.0, hotkey='Ctrl+Shift+E', check_updates=True)
+                show_graph=True, hide_below_ex=0, refresh_minutes=15, slow=1.0, hotkey='Ctrl+Shift+E', check_updates=True,
+                show_check=True, check_auto=True, trade_status='securable')
 LIMITS = dict(refresh_minutes=(5, 1440), slow=(.5, 10), hide_below_ex=(0, 1e9))
 
 
@@ -38,6 +42,7 @@ def load_cfg():
     except FileNotFoundError: save_cfg(c)
     except (OSError, ValueError, AttributeError) as e: log('config.json is not valid, using defaults: ' + str(e))
     for k, (lo, hi) in LIMITS.items(): c[k] = max(lo, min(hi, c[k]))
+    if c['trade_status'] not in ('securable', 'available', 'any'): c['trade_status'] = 'securable'
     return c
 
 
@@ -170,7 +175,7 @@ class Guide(QDialog):
         if self.isVisible() and self.state.text() != s: self.state.setText(s); self.adjustSize()
 
 
-class Bus(QObject): state, release = Signal(object), Signal(str)
+class Bus(QObject): state, release, hover, trade = Signal(object), Signal(str), Signal(object), Signal(object, object)
 
 
 class Hotkey(QAbstractNativeEventFilter):
@@ -207,6 +212,8 @@ def main():
     bus.state.connect(lambda s: (ov.update_state(s, wk.prices.rates if wk.prices else {}), tags.wake(s)))
     tray = QSystemTrayIcon(QIcon(os.path.join(APP, 'overlay.ico'))); menu = Menu(); found = ['']
     ov.probe, ov.nudge = wk.over_item, wk.nudge.set
+    market = Market(lambda: wk.prices.league, bus.trade.emit, log); card = Panel(ov, market, lambda: wk.prices, run); eye = Hover(wk, bus.hover.emit, run, log)
+    bus.hover.connect(lambda d: card.open(d) if d else card.leave()); bus.trade.connect(card.answer); eye.inside = lambda: card.isVisible() and card.near == 0; ov.hold = card.isVisible
 
     def toggle(): wk.enabled = not wk.enabled; act_on.setChecked(wk.enabled); wk.nudge.set()
 
@@ -223,9 +230,11 @@ def main():
     head = menu.addAction('...'); head.setEnabled(False)
     get = menu.addAction(''); get.setVisible(False); get.triggered.connect(lambda: webbrowser.open(f'https://github.com/{REPO}/releases/latest')); menu.addSeparator()
     act_on = QAction(T('show', cfg['hotkey']), menu, checkable=True, checked=True); act_on.triggered.connect(lambda c: (setattr(wk, 'enabled', c), wk.nudge.set())); menu.addAction(act_on)
-    for k in ('show_ground', 'show_stash', 'show_inventory', 'show_session', 'show_graph'):
+    for k in ('show_check', 'show_ground', 'show_stash', 'show_inventory', 'show_session', 'show_graph'):
         a = QAction(T(k), menu, checkable=True, checked=cfg[k]); a.triggered.connect(lambda c, k=k: setv(k, c)); menu.addAction(a)
     menu.addSeparator()
+    cm = choice(T('check'), 'trade_status', (('securable', T('securable')), ('available', T('available')), ('any', T('offline')))); cm.insertSeparator(cm.actions()[0])
+    a = QAction(T('check_auto'), cm, checkable=True, checked=cfg['check_auto']); a.triggered.connect(lambda c: setv('check_auto', c)); cm.insertAction(cm.actions()[0], a)
     choice(T('unit'), 'unit', (('div', T('unit_div')), ('chaos', 'Chaos Orb'), ('ex', 'Exalted Orb'), ('auto', T('unit_auto'))))
     choice(T('hide_below'), 'hide_below_ex', ((0, T('hide_none')), (1, '1 ex'), (5, '5 ex'), (20, '20 ex'), (100, '100 ex')))
     choice(T('speed'), 'slow', ((1.0, T('normal')), (2.0, T('slow'))))
@@ -272,7 +281,7 @@ def main():
 
     def preview(on): wk.preview = on; wk.nudge.set()          # the game stays covered with prices while the menu is open, so every change can be seen
     menu.aboutToShow.connect(lambda: preview(True)); menu.aboutToHide.connect(lambda: preview(False))
-    ov.raised = tags.raised = lambda: [m.raise_() for m in [menu] + menu.findChildren(QMenu) if m.isVisible()]
+    ov.raised = tags.raised = card.raised = lambda: [m.raise_() for m in [card, menu] + menu.findChildren(QMenu) if m.isVisible()]
 
     bye = win.quit_event()
 
@@ -307,9 +316,9 @@ def main():
         if found[0] != v: found[0] = v; tray.showMessage(NAME, T('new_version', v), tray.icon(), 8000)
     bus.release.connect(release); tray.messageClicked.connect(lambda: found[0] and webbrowser.open(f'https://github.com/{REPO}/releases/latest'))
     hk = Hotkey(cfg['hotkey'], toggle); app.installNativeEventFilter(hk); tm = QTimer(); tm.timeout.connect(tick); tm.start(700); menu.aboutToShow.connect(tick)
-    tray.setContextMenu(menu); tray.show(); wk.start(); threading.Thread(target=background, daemon=True).start(); log('running')
+    tray.setContextMenu(menu); tray.show(); wk.start(); market.start(); eye.start(); threading.Thread(target=background, daemon=True).start(); log('running')
     if new: show_guide()
-    app.exec(); hk.set(False); wk.stop.set(); wk.reload.set(); wk.join(5); tray.hide(); log('exit')
+    app.exec(); hk.set(False); wk.stop.set(); market.stop.set(); wk.reload.set(); wk.join(5); tray.hide(); log('exit')
     os._exit(0)                                              # everything is saved; background threads must not outlive the window system
 
 
@@ -319,7 +328,8 @@ def self_test():
     from ocr import Ocr
     from scan import Scanner
     n, i = names.load('', 'th'); s = Scanner(Ocr()); im = np.zeros((1080, 1920, 3), np.uint8)
-    ok = len(n) > 1000 and s.panels.is_open(im, 'stash') == 0 and isinstance(s.ocr.read([im[:48, :200]])[0][0], str) and os.path.exists(os.path.join(APP, 'overlay.ico'))
+    import gzip, stats, tooltip; tb = json.loads(gzip.open(stats.BASE, 'rt', encoding='utf-8').read()); x = stats.StatIndex(tb, 'en').lines(['+38% to Fire Resistance'])[0]          # the price check
+    ok = x['values'] == [38.] and tooltip.find(im) is None and len(tb['bases']) > 1000 and len(n) > 1000 and s.panels.is_open(im, 'stash') == 0 and isinstance(s.ocr.read([im[:48, :200]])[0][0], str) and os.path.exists(os.path.join(APP, 'overlay.ico'))
     log(f'self-test {VERSION}: names={len(n)} ok={ok}'); return 0 if ok else 1
 
 

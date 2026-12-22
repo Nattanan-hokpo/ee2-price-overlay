@@ -1,0 +1,106 @@
+"""Notices that the mouse rests on an item, reads its description from the picture and passes it on to the price card."""
+import threading, time, traceback
+import cv2
+import stats, tooltip, trade, win
+from names import NameIndex
+from ocr import Ocr
+
+H = 1080
+LOOKS = (.14, .32, .6, 1.2)            # seconds after the mouse came to rest: the game shows the description after a moment
+
+
+class Hover(threading.Thread):
+    def __init__(self, worker, tell, cfg, log):
+        """worker: worker.Worker (camera, names, prices). tell(event): None = the description is gone, else what panel.Panel.open takes."""
+        super().__init__(daemon=True); self.wk, self.tell, self.cfg, self.log = worker, tell, cfg, log; self.reader = None; self.known = {}; self.count = 0          # known: what has been read, by the lengths of the lines
+        self.rest = self.pos = None; self.seen = 0; self.shown = None; self.inside = lambda: False
+
+    def _ready(self):
+        """Loads the tables with the first item, not with the program."""
+        if self.reader: return True
+        if not getattr(self.wk, 'names', None): return False
+        lang = self.cfg['language']; tb = stats.load(self.cfg['ee2_dir'], lang); self.table = tb; self.stats = stats.StatIndex(tb, lang); self.ocr = Ocr(4)
+        self.reader = tooltip.Reader(self.ocr, self.stats, tb, NameIndex(self.wk.names, self.wk.prices.by_name), lang); self.log(f'price check ready: {len(self.stats.rows)} stat texts'); return True
+
+    def run(self):
+        errs = 0
+        while not self.wk.stop.wait(.05):
+            try:
+                if not self.cfg['show_check'] or not self.wk.enabled or not self.wk.prices or not self.wk.prices.time: self._gone(); time.sleep(.3); continue
+                w = win.u.GetForegroundWindow()
+                if not w or 'pathofexile' not in self._exe(w): self._gone(); time.sleep(.2); continue
+                self.step(w, time.monotonic())
+            except Exception:
+                errs += 1
+                if errs < 5: self.log(traceback.format_exc())
+                time.sleep(1)
+
+    def _exe(self, w):
+        if getattr(self, 'last', (0, ''))[0] != w: self.last = (w, win.exe_of(w))
+        return self.last[1]
+
+    def _gone(self):
+        if self.shown: self.shown = None; self.tell(None)
+
+    def step(self, w, now):
+        cur = win.cursor()
+        if self.inside(): self.pos = cur; self.rest = now; self.seen = len(LOOKS); self._gone(); return          # the mouse is on our own card
+        if self.pos is None or abs(cur[0] - self.pos[0]) + abs(cur[1] - self.pos[1]) > 5: self.pos, self.rest, self.seen = cur, now, 0
+        elif self.seen < len(LOOKS) and now - self.rest >= LOOKS[self.seen]:
+            self.seen += 1
+            if self.look(w, cur): self.seen = len(LOOKS)
+            return
+        if self.shown and now - self.shown[2] > .15: self.shown[2] = now; self._still(w)
+
+    def _picture(self, w, r, box=None):
+        f = self.wk.cam.grab(w, r, box, time.perf_counter() - .05, .12, True); return f and f[0]
+
+    def _still(self, w):
+        """Is the description on the card still on the screen? Its title bar is enough."""
+        r = win.rect(w); f = self._picture(w, r, self.shown[1]) if r and r == self.shown[3] else None; old = self.shown[4]
+        if f is None or f.shape != old.shape or f.std() < .5 * old.std() or not float(cv2.matchTemplate(f, old, cv2.TM_CCOEFF_NORMED)[0, 0]) > .8: self._gone()
+
+    def look(self, w, cur):
+        """-> True when there is nothing more to find out here"""
+        r = win.rect(w)
+        if not r or not self._ready(): return False
+        raw = self._picture(w, r)
+        if raw is None: return False
+        s = r[3] / H; img = raw if r[3] == H else cv2.resize(raw, (round(r[2] / s), H), interpolation=cv2.INTER_AREA if s > 1 else cv2.INTER_CUBIC); t = tooltip.find(img); c = ((cur[0] - r[0]) / s, (cur[1] - r[1]) / s)
+        if t is None: self._gone(); return False
+        x, y, tw, th = t['rect']
+        if max(x - c[0], c[0] - x - tw, y - c[1], c[1] - y - th, 0) > 230: self._gone(); return False                     # the header of some other window
+        k = tooltip.print_of(t); pic = tooltip.look_of(img, t); d = next((q for q in self.known.get(k, ()) if tooltip.same(q['pic'], pic)), None)
+        if d is None:
+            it = self.reader.title(img, t)
+            if it is None:
+                if t['rarity'] in ('unique', 'rare', 'magic'): self.log(f'item: not known: {t["rarity"]} {self.reader.last}')
+                self._gone(); return self._keep(k, dict(item=None, pic=pic))
+            self.count += 1; d = dict(item=it, search=None, full=False, pic=pic, n=self.count)
+        elif d['item'] is None: self._gone(); return True
+        self.wk_info(d); W = img.shape[1]; key = d['n']; box = [int(q * s) for q in (max(0, x + 30), y + 6, min(W, x + tw - 30), y + 44)]
+        wanted = d['info'] or trade.CATEGORY.get(d['item']['cls']) and d['item']['rarity'] in ('unique', 'rare', 'magic')
+        if not wanted: self._gone(); return self._keep(k, d)
+        self.shown = [key, box, time.monotonic(), r, raw[box[1]:box[3], box[0]:box[2]].copy()]
+        ev = dict(key=key, tip=t['rect'], cur=c, view=(tuple(r), s), keep=((W - 628, 588, 622, 268),) if c[0] > W - 660 else ((14, 130, 640, 640),) if c[0] < 660 else ()); more = d['item']['rarity'] in ('unique', 'rare', 'magic') and bool(trade.CATEGORY.get(d['item']['cls']))
+        self.tell(dict(ev, item=d['item'], search=d['search'], info=d['info'], count=d.get('count', 1), expect=more))
+        if not d['full']:
+            t0 = time.perf_counter(); it = self.reader.body(img, t, d['item']); it['bases'] = self.table['uniques'].get(it['name'], []); d['full'] = True; d['count'] = int(it['props'].get('stack', 1)) or 1
+            make = lambda it=it, i=d['info']: trade.plan(it, self.stats, i)
+            if more: d['search'] = make()
+            if d['search']: d['search']['fresh'] = make
+            self.log(f'item: {it["rarity"]} {it["name"]} | {it["base"]} | {len(it["mods"])} stats, {sum(m["stat"] is None for m in it["mods"])} unknown, {(time.perf_counter() - t0) * 1e3:.0f} ms')
+            self.tell(dict(ev, item=it, search=d['search'], info=d['info'], count=d['count'], expect=more))
+        return self._keep(k, d)
+
+    def wk_info(self, d):
+        """The entry on poe.ninja: this unique with this base when there is one."""
+        it, p = d['item'], self.wk.prices; i = p.exact.get((it['name'], it['base'])) if it['rarity'] == 'unique' else None
+        d['info'] = i or (p.by_name.get(it['name']) if it['rarity'] not in ('rare', 'magic') or it['cls'] == 'TowerAugment' else None)
+        if d['info'] is None and it['cls'] == 'TowerAugment': d['info'] = p.by_name.get(it['base'])
+
+    def _keep(self, k, d):
+        if len(self.known) > 250: self.known.clear()
+        q = self.known.setdefault(k, [])
+        if not any(x is d for x in q): q.append(d)
+        return True

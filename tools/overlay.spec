@@ -5,7 +5,7 @@ ROOT = os.path.dirname(SPECPATH); APP = os.path.join(ROOT, 'app')
 V = re.search(r"VERSION = '([\d.]+)'", open(os.path.join(APP, 'version.py')).read()).group(1); T = tuple((list(map(int, V.split('.'))) + [0] * 4)[:4])
 info = VSVersionInfo(ffi=FixedFileInfo(filevers=T, prodvers=T), kids=[StringFileInfo([StringTable('040904B0', [StringStruct(k, v) for k, v in dict(
     FileDescription='EE2 Price Overlay', ProductName='EE2 Price Overlay', FileVersion=V, ProductVersion=V, OriginalFilename='EE2 Price Overlay.exe').items()])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])])
-datas = [(os.path.join(APP, f), '.') for f in ('landmarks.npz', 'glyphs.npz', 'names_base.json', 'overlay.ico')]
+datas = [(os.path.join(APP, f), '.') for f in ('landmarks.npz', 'glyphs.npz', 'names_base.json', 'stats_base.json.gz', 'overlay.ico')]
 datas += [(p, 'models') for p in glob.glob(os.path.join(ROOT, 'models', '*'))] + [(os.path.join(ROOT, f), '.') for f in ('THIRD_PARTY_NOTICES.txt',)]
 for d in glob.glob(os.path.join(sys.prefix, 'Lib', 'site-packages', '*.dist-info')) + glob.glob(os.path.join(os.path.dirname(os.__file__), 'site-packages', '*.dist-info')):      # licence texts of the libraries
     name = os.path.basename(d).split('-')[0].lower()

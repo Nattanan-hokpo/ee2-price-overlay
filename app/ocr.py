@@ -31,30 +31,30 @@ class Ocr:
         self.chars = _charset(os.path.join(MODELS, 'inference.yml'))
 
     def read(self, imgs, batch=8, digits=False):
-        """imgs: list of BGR arrays. Returns [(text, confidence)]. digits=True limits the output to 0-9."""
-        res = [('', 0.0)] * len(imgs)
+        """imgs: list of BGR arrays. Returns [(text, confidence)]. digits=True limits the output to 0-9, a string to its letters.
+        self.where[i] then says where each letter of picture i stands (middle, in pixels of that picture)."""
+        res = [('', 0.0)] * len(imgs); self.where = [[]] * len(imgs); allow = '0123456789' if digits is True else digits or ''
         order = sorted(range(len(imgs)), key=lambda i: imgs[i].shape[1] / max(1, imgs[i].shape[0]))
         for k in range(0, len(order), batch):
             ids = order[k:k + batch]; rs = []
             for i in ids:
                 im = imgs[i]; w = max(8, int(round(im.shape[1] * 48 / im.shape[0])))
                 rs.append(cv2.resize(im, (w, 48), interpolation=cv2.INTER_CUBIC))
-            W = max(max(r.shape[1] for r in rs), 48 if digits else 160); W = (W + 31) // 32 * 32
+            W = max(max(r.shape[1] for r in rs), 48 if allow else 160); W = (W + 31) // 32 * 32
             x = np.zeros((len(ids), 3, 48, W), np.float32)
             for j, r in enumerate(rs):
                 x[j, :, :, :r.shape[1]] = (r.astype(np.float32) / 127.5 - 1).transpose(2, 0, 1)
             p = self.s.run(None, {self.inp: x})[0]
-            if digits:
-                keep = [0] + [self.chars.index(c) for c in '0123456789']
-                p = p[:, :, keep]; cs = [''] + list('0123456789')
+            if allow:
+                p = p[:, :, [0] + [self.chars.index(c) for c in allow]]; cs = [''] + list(allow)
             else:
                 cs = self.chars
             a = p.argmax(2); m = p.max(2)
             for j, i in enumerate(ids):
-                t, c, prev = [], [], 0
-                for q, v in zip(a[j], m[j]):
+                t, c, at, prev = [], [], [], 0
+                for n, (q, v) in enumerate(zip(a[j], m[j])):
                     if q and q != prev:
-                        t.append(cs[q] if q < len(cs) else ''); c.append(float(v))
+                        t.append(cs[q] if q < len(cs) else ''); c.append(float(v)); at.append((n + .5) * W / len(a[j]) * imgs[i].shape[0] / 48)
                     prev = q
-                res[i] = (''.join(t), float(np.mean(c)) if c else 0.0)
+                res[i] = (''.join(t), float(np.mean(c)) if c else 0.0); self.where[i] = at
         return res

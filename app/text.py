@@ -40,6 +40,15 @@ T = {
     'guide_ready': ('พร้อมแล้วค่ะ เปิดคลังในเกมได้เลย', 'Ready. Open your stash in the game.'),
     'bad_fullscreen': ('เกมตั้งเป็น Fullscreen อยู่ ป้ายราคาจะมองไม่เห็นค่ะ เปลี่ยนเป็น Windowed Fullscreen ใน Options > Graphics', 'The game is set to Fullscreen, so prices cannot be seen. Choose Windowed Fullscreen in Options > Graphics.'),
     'bad_language': ('อ่านได้เฉพาะเกมภาษาไทยกับอังกฤษค่ะ ถ้าเกมเป็นภาษาอื่น ราคาจะไม่ขึ้น', 'Only the Thai and the English game can be read. Prices do not show in other languages.'),
+    'show_check': ('เช็กราคาตอนชี้ไอเทม', 'Price check on the item under the mouse'), 'check': ('ตั้งค่าการเช็กราคา', 'Price check settings'), 'check_auto': ('ค้นตลาดให้เองตอนชี้', 'Search the market by itself'),
+    'trade_status': ('ค้นจาก', 'Offers to search'), 'securable': ('ของที่ซื้อได้ทันที', 'Instant buyout'), 'available': ('ทันที + ต้องทักคนขาย', 'Instant buyout and in person'), 'offline': ('ทั้งหมด รวมคนที่ออฟไลน์', 'All, also offline'),
+    'pin': ('ปักหมุด', 'Pin'), 'pieces': ('{} ชิ้น', '{} pieces'), 'corrupted': ('มีมลทิน', 'Corrupted'), 'worth': ('ราคาตลาดของแบบนี้', 'Market price for one like this'), 'each': ('ชิ้นละ', 'each'),
+    'no_price': ('ไม่มีราคาของชิ้นนี้ค่ะ', 'There is no price for this item.'), 'trade_busy': ('กำลังค้นตลาด…', 'Searching the market…'), 'trade_wait': ('ตลาดจำกัดจำนวนครั้ง ค้นต่อเองใน {} วิ', 'The market limits searches: continues in {} s'),
+    'trade_error': ('ค้นตลาดไม่สำเร็จ {}', 'The market search failed {}'), 'found': ('เจอ {} ชิ้น', '{} found'), 'found_none': ('ไม่มีใครขายแบบนี้ ลองปิดบางข้อ', 'Nobody sells one like this. Switch some off'),
+    'cheapest': ('ถูกสุด {}', 'cheapest {}'), 'not_yet': ('ยังไม่ได้ค้นตลาด', 'Not searched yet'), 'any': ('ทั้งหมด', 'any'), 'at_least': ('ต้องตรงอย่างน้อย {} จาก {} ข้อ', 'At least {} of {} must match'),
+    'again': ('ค้นใหม่', 'Search again'), 'search': ('ค้นตลาด', 'Search'), 'open_site': ('เปิดเว็บเทรด', 'Open trade site'), 'reset': ('คืนค่าเดิม', 'Reset'), 'listed': ('ลงไว้ {}', '{} ago'), 'hot': ('มีคนต้องการสูง', 'In demand'),
+    'not_corrupted': ('ไม่มีมลทิน', 'Not corrupted'), 'only_corrupted': ('มีมลทิน', 'Corrupted'), 'unidentified': ('ยังไม่ตรวจสอบ', 'Unidentified'), 'res_total': ('ต้านทานธาตุรวม %', 'Total elemental resistance %'),
+    'dps': ('DPS รวม', 'Total DPS'), 'ar': ('ค่าเกราะ', 'Armour'), 'ev': ('อัตราการหลบหลีก', 'Evasion'), 'es': ('โล่พลังงาน', 'Energy Shield'), 'ward': ('วอร์ดอักขระ', 'Runic Ward'),
     'csv_head': ('แท็บ,ไอเทม,จำนวน,ราคาต่อชิ้น (div),รวม (div),รวม (ex)', 'Tab,Item,Count,Each (div),Total (div),Total (ex)'), 'bags': ('กระเป๋า', 'Inventory'),
 }
 _lang = 0

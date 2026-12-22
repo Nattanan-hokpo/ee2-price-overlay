@@ -1,6 +1,6 @@
 EE2 Price Overlay uses the work of others:
 
-- Item names (app/names_base.json) come from Exiled Exchange 2, https://github.com/Kvan7/Exiled-Exchange-2 , a fork of
+- Item names and stat texts (app/names_base.json, app/stats_base.json.gz) come from Exiled Exchange 2, https://github.com/Kvan7/Exiled-Exchange-2 , a fork of
   Awakened PoE Trade, under the MIT License:
 
     Copyright (c) 2020 Alexander Drozdov
@@ -25,5 +25,6 @@ EE2 Price Overlay uses the work of others:
 - ONNX Runtime (MIT), OpenCV (Apache 2.0), NumPy (BSD), Python (PSF licence), PyInstaller (GPL with an exception for the
   programs it packs). The licence texts are in the "licenses" folder of the installed program.
 
-Prices and pictures are downloaded from https://poe.ninja while the program runs; they are not part of this package.
+Prices and pictures are downloaded from https://poe.ninja and offers from https://www.pathofexile.com/trade2 while the
+program runs; they are not part of this package.
 This is a fan project. It is not affiliated with or endorsed by Grinding Gear Games, poe.ninja or Exiled Exchange 2.

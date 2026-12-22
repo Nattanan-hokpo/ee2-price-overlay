@@ -1,7 +1,7 @@
 # EE2 Price Overlay
 
-แสดงมูลค่าของใน Path of Exile 2 บนหน้าจอเกม ทั้งของบนพื้น คลัง และกระเป๋า ด้วยราคาจาก poe.ninja ที่อัปเดตเอง
-<br>Item values on top of Path of Exile 2 (ground, stash, inventory), with prices from poe.ninja that keep themselves up to date.
+แสดงมูลค่าของใน Path of Exile 2 บนหน้าจอเกม ทั้งของบนพื้น คลัง และกระเป๋า ด้วยราคาจาก poe.ninja ที่อัปเดตเอง และเช็กราคาจากเว็บเทรดทางการทันทีที่ชี้ไอเทม ไม่ต้องกดปุ่ม
+<br>Item values on top of Path of Exile 2 (ground, stash, inventory), with prices from poe.ninja that keep themselves up to date. Rest the mouse on an item for a price check on the official trade site, no key needed.
 
 ![ตัวอย่าง](docs/example.png)
 
@@ -38,11 +38,13 @@ py -3.12 -m venv .venv
 | `app/scan.py`, `icons.py`, `glyphs.py`, `panels.py` | stash and inventory: slots, icons, counts, tiers |
 | `app/ground.py`, `ocr.py`, `names.py` | labels on the ground: finding and reading them |
 | `app/follow.py`, `wgc.py` | keeps the prices beside moving labels: fast screen pictures and label tracking |
+| `app/hover.py`, `tooltip.py`, `stats.py` | the item under the mouse: finds its description, reads it, matches the stats of the trade site |
+| `app/trade.py`, `panel.py` | price check: search conditions, request limits, the card |
 | `app/store.py` | remembered tabs, history, export |
 | `app/overlay.py`, `main.py`, `text.py` | drawing, tray menu, Thai and English texts |
 
 ออกรุ่นใหม่ / New release: change `VERSION` in `app/version.py` and `tools/release-notes.md`, then push a tag `vX.Y.Z`. GitHub builds the installer.
-รายชื่อไอเทมสำรอง / Fallback item names: `python tools/make_names.py <EE2 folder>`.
+รายชื่อไอเทมสำรอง / Fallback item names: `python tools/make_names.py <EE2 folder>`, stat texts: `python tools/make_stats.py <EE2 folder>`.
 
 Third-party work: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). Fan project, not affiliated with Grinding Gear Games, poe.ninja or Exiled Exchange 2.
 

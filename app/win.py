@@ -30,6 +30,11 @@ def exe_of(hwnd):
     return b.value.lower()
 
 
+def own(hwnd):
+    """A window of this program?"""
+    pid = W.DWORD(); u.GetWindowThreadProcessId(hwnd, C.byref(pid)); return pid.value == k.GetCurrentProcessId()
+
+
 def find_game(title='Path of Exile 2'):
     h = u.FindWindowW(None, title)
     return h if h and 'pathofexile' in exe_of(h) else None

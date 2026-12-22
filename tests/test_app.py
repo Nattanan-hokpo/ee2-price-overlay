@@ -1,10 +1,10 @@
 """Run with: python -m unittest discover -s tests   (no game, no network and no EE2 needed)"""
-import http.server, json, os, pathlib, sys, tempfile, threading, time, unittest
+import gzip, http.server, json, os, pathlib, sys, tempfile, threading, time, unittest
 from unittest import mock
 HOME = os.environ['EE2PO_HOME'] = tempfile.mkdtemp(prefix='ee2po-test-'); os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
 import cv2, numpy as np
-import main, names, overlay, paths, prices, store, text, worker
+import hover, main, names, overlay, panel, paths, prices, stats, store, text, tooltip, trade, worker
 
 VALUE = {'Divine Orb': 1., 'Chaos Orb': .04, 'Exalted Orb': .0034}
 val = lambda d: sum(VALUE[k] * n for k, n in d.items())
@@ -298,6 +298,166 @@ class TagTest(unittest.TestCase):
         t = overlay.Tags(o, F, {'A': (.5, False), 'B': (2., True), 'Cheap': (.001, False)}.get); t.wake(dict(rect=(0, 0, 1200, 700), scale=1.)); t.tick(); self.assertTrue(t.isVisible() and t.eye.isActive()); self.assertEqual([(x, y) for _, x, y in t.drawn][0], (464, 205)); self.assertEqual(len(t.drawn), 2)
         p, x, y = t.drawn[1]; self.assertEqual(x + p.width(), 996); q = QImage(1200, 700, QImage.Format_ARGB32); q.fill(0); t.render(q); a = np.frombuffer(q.constBits(), np.uint8).reshape(700, 1200, 4)[..., 3]; ys, xs = np.where(a > 0); self.assertTrue(ys.min() >= 205 and ys.max() < 332 and xs.max() < 997)
         F.shot = (); t.tick(); self.assertEqual(t.drawn, []); t.wake(None); self.assertFalse(t.isVisible() or t.eye.isActive())
+
+
+class StatTest(unittest.TestCase):
+    """Lines of an item description -> stats of the trade site, with the table that is shipped with the program."""
+    @classmethod
+    def setUpClass(cls): cls.table = json.loads(gzip.open(stats.BASE, 'rt', encoding='utf-8').read()); cls.th, cls.en = (stats.StatIndex(cls.table, l) for l in ('th', 'en'))
+
+    def ids(self, index, lines, *tags): return [(index.stats[q['stat']][0] if q['stat'] is not None else None, q['values'], q['negate'], q['n']) for q in index.lines(lines, set(tags), ('explicit',))]
+
+    def test_values(self):
+        self.assertEqual(self.ids(self.en, ['+38% to Fire Resistance', '11% reduced Cold Damage', 'Adds 8 to 12 Physical Damage', 'complete nonsense here']),
+                         [('#% to Fire Resistance', [38.], 0, 1), ('#% increased Cold Damage', [11.], 1, 1), ('Adds # to # Physical Damage', [8., 12.], 0, 1), (None, [], 0, 1)])
+
+    def test_misread_thai(self):
+        """As the reader really returned them: letters and spaces are missing."""
+        q = self.ids(self.th, ['คาต้านทาน ไพ+26%', 'ค่าต้านทานน้ำแข็ง-17%', 'การเพิมและลดรัศมีแสง ส่งผลต่อ', 'จำนวนค่าของสถานะ ลุกไหม้ เช่นกัน'])
+        self.assertEqual([(a, b, n) for a, b, _, n in q], [('#% to Fire Resistance', [26.], 1), ('#% to Cold Resistance', [-17.], 1), ('Increases and Reductions to Light Radius also\napply to Ignite Magnitude', [], 2)])
+
+    def test_same_text_on_other_items(self):
+        a, b = (self.en.lines(['80% increased Evasion Rating'], {t}, ('explicit',))[0] for t in ('ARMOUR', '')); self.assertNotEqual(self.en.stats[a['stat']][2]['explicit'], self.en.stats[b['stat']][2]['explicit'])
+
+    def test_rolls(self):
+        l = dict(explicitModifiers=[dict(text='(80-100)% increased [Evasion|Evasion] Rating'), dict(text='-(20-10)% to [Resistances|Cold Resistance]'), dict(text='30% increased [LightRadius|Light Radius]'), dict(text='Adds (1-3) to (5-9) Damage')], grantedSkillModifiers=[dict(text='Level (7-20) Radiance')])
+        r = prices.rolls(l); self.assertEqual(r[stats.plain('#% increased Evasion Rating')], [80, 100]); self.assertEqual(r[stats.plain('#% to Cold Resistance')], [-20, -10]); self.assertEqual(r[stats.plain('#% increased Light Radius')], [30, 30])
+        self.assertEqual(r[stats.plain('Adds # to # Damage')], [3, 6]); self.assertEqual(r[stats.plain('Grants Skill: Level # Radiance')], [7, 20])
+
+
+class TooltipTest(unittest.TestCase):
+    """The description of an item, drawn like the game does it."""
+    GOLD, BLUE, GREY, ORANGE = (59, 92, 176), (249, 133, 133), (125, 125, 125), (21, 103, 236)
+
+    def scene(self, y=200, cx=900, half=330, lines=(('Gloves', GREY), None, ('+38% to Fire Resistance', BLUE), ('12% more', BLUE), None, ('story', (28, 93, 172)))):
+        im = np.random.default_rng(1).integers(20, 75, (1080, 1920, 3), np.uint8); im = cv2.blur(im, (3, 3)); h = 70 + 34 * len(lines); im[y:y + h, cx - half:cx + half] //= 6
+        for q in (y, y + 56): im[max(0, q):q + 2, cx - half:cx + half] = (60, 90, 150)
+
+        def put(s, yy, c): w = cv2.getTextSize(s, 0, .55, 1)[0][0]; cv2.putText(im, s, (cx - w // 2, yy), 0, .55, c, 1, cv2.LINE_AA)
+        put('Candlemaker', y + 24, self.ORANGE); put('Sombre Gloves', y + 47, self.ORANGE); yy = y + 88
+        for l in lines:
+            if l is None: im[yy - 22:yy - 19, cx - 110:cx + 110] = self.GOLD; yy += 4
+            else: put(*l[:1], yy, l[1]); yy += 30
+        return im
+
+    def test_found(self):
+        for y, cx, half in ((200, 900, 330), (0, 500, 260), (300, 1610, 309)):
+            r = tooltip.find(self.scene(y, cx, half)); self.assertIsNotNone(r, (y, cx)); self.assertEqual((r['rarity'], len(r['title']), len(r['lines'])), ('unique', 2, 4)); self.assertLess(abs(r['rect'][0] - cx + half), 8); self.assertLess(abs(r['rect'][1] - y), 8)
+        self.assertIsNone(tooltip.find(np.zeros((1080, 1920, 3), np.uint8))); self.assertIsNone(tooltip.find(np.random.default_rng(2).integers(0, 255, (1080, 1920, 3), np.uint8)))
+
+    def test_read(self):
+        """Title, then stats in the right section; the numbers are taken from the second look when both of those agree."""
+        class R:
+            where = []
+            def read(self, pics, batch=8, digits=False):
+                self.where = [[] for _ in pics]; return [(s, 1.) for s in self.say.pop(0)[:len(pics)]]
+        t = json.loads(gzip.open(stats.BASE, 'rt', encoding='utf-8').read()); o = R(); im = self.scene(); f = tooltip.find(im); r = tooltip.Reader(o, stats.StatIndex(t, 'en'), t, names.NameIndex({}, []), 'en')
+        o.say = [['Candlemakr', 'Sombre Gloves'], ['Gloves', '+38% to Fire Resistance', '12% increased Fire Damage']]; it = r.title(im, f); self.assertEqual((it['name'], it['base'], it['cls'], it['rarity']), ('Candlemaker', 'Sombre Gloves', 'Gloves', 'unique'))
+        r.body(im, f, it); self.assertEqual([(m['kind'], m['values']) for m in it['mods']], [('explicit', [38.]), ('explicit', [12.])]); self.assertFalse(it['corrupted']); o.say = [['zzzz', 'qqqq']]; self.assertIsNone(r.title(im, f))
+
+    def test_same_item(self):
+        """Two of the same unique with lines of equal length are two items; one item is one, whatever is behind it."""
+        L = lambda n: (('Gloves', self.GREY), None, (f'+{n}% to Fire Resistance', self.BLUE), ('12% more', self.BLUE), None, ('story', (28, 93, 172))); a, b, c = self.scene(lines=L(36)), self.scene(lines=L(38)), self.scene(lines=L(36))
+        c = np.where(c.max(2, keepdims=True) < 60, c + 9, c).astype(np.uint8); (p, x), (q, y), (r, z) = ((tooltip.print_of(t), tooltip.look_of(i, t)) for i in (a, b, c) for t in [tooltip.find(i)]); self.assertEqual(p, r); self.assertTrue(tooltip.same(x, z)); self.assertFalse(p == q and tooltip.same(x, y))
+
+    def test_second_line_is_short(self):
+        """A jewel: its base is a short word, and the bar between the two lines is smooth enough to be taken for the frame."""
+        im = self.scene(); im[226:236, 750:1050] = (38, 42, 46); t = tooltip.find(im); self.assertEqual(len(t['title']), 2)
+
+    def test_ranges(self):
+        """With Alt the game writes the possible values behind the number."""
+        class O:
+            where = [[1] * 11]
+            def read(self, pics, *a, **k): return [('Mana +29(20-30)', 1.)] * len(pics)
+        r = tooltip.Reader.__new__(tooltip.Reader); r.ocr = O(); r.odd = []; self.assertEqual(r.lines([np.zeros((20, 90, 3), np.uint8)]), ['Mana +29'])
+
+    def test_numbers_twice(self):
+        im = np.zeros((28, 200, 3), np.uint8); cv2.putText(im, 'Life 112%', (6, 20), 0, .55, (249, 133, 133), 1, cv2.LINE_AA); r = tooltip.Reader.__new__(tooltip.Reader); r.odd = []; asked = []
+        class O:
+            def read(self, pics, *a): asked.append([p.shape for p in pics]); return [('112%', 1.)] * len(pics)
+        r.ocr = O(); at = [[10, 14, 18, 26, 36, 50, 60, 74]]; self.assertEqual(r.recheck([im], ['Life 12%'], at), ['Life 112%']); self.assertEqual(len(asked), 2)
+
+
+class TradeTest(unittest.TestCase):
+    RULES = {'X-Rate-Limit-Ip': '5:10:60,15:60:300', 'X-Rate-Limit-Ip-State': '1:10:0,1:60:0'}
+
+    def item(self, rarity='unique', **more):
+        t = StatTest.table if hasattr(StatTest, 'table') else json.loads(gzip.open(stats.BASE, 'rt', encoding='utf-8').read()); self.i = stats.StatIndex(t, 'en'); m = self.i.lines(['+38% to Fire Resistance', '+20% to Cold Resistance', '31% increased Fire Damage', '+50 to maximum Life'], {'ARMOUR'}, ('explicit',))
+        for q in m: q['kind'] = 'explicit'; q['ids'] = self.i.stats[q['stat']][2]['explicit']
+        return dict(dict(rarity=rarity, name='Candlemaker', base='Sombre Gloves', cls='Gloves', mods=m, props=dict(es=27.), corrupted=False, identified=True, bases=['Sombre Gloves']), **more)
+
+    def test_unique(self):
+        s = trade.plan(self.item(), self.i, dict(mods={stats.plain('#% to Fire Resistance'): [20, 40], stats.plain('#% to Cold Resistance'): [20, 20]})); r = {x['ref']: x for x in s['rows']}
+        self.assertEqual((r['#% to Fire Resistance']['min'], r['#% to Fire Resistance']['rng']), (36, (20, 40))); self.assertFalse(r['#% to Cold Resistance']['on']); q = trade.query(s)['query']          # a value that never changes is no condition
+        self.assertEqual(q['name'], 'Candlemaker'); self.assertEqual(len(q['stats'][0]['filters']), 3); self.assertEqual(q['filters']['misc_filters']['filters']['corrupted'], dict(option='false'))
+        s['need'] = 2; g = trade.query(s)['query']['stats'][1]; self.assertEqual((g['type'], g['value'], len(g['filters'])), ('count', dict(min=2), 3))
+
+    def test_rare(self):
+        s = trade.plan(self.item('rare', name='Doom Grip'), self.i); r = {x['key']: x for x in s['rows']}; self.assertEqual((r['res']['value'], r['res']['on'], r['m0']['on'], r['m1']['on']), (58, True, False, False)); q = trade.query(s)['query']
+        self.assertNotIn('name', q); self.assertEqual(q['filters']['type_filters']['filters'], dict(category=dict(option='armour.gloves'), rarity=dict(option='nonunique'))); self.assertIn('es', q['filters']['equipment_filters']['filters'])
+        self.assertIsNone(trade.plan(self.item('currency', cls='Currency'), self.i))
+
+    def test_limit(self):
+        clock = [1000.]
+        with mock.patch.object(time, 'time', lambda: clock[0]):
+            l = trade.Limit([(5, 10, 60), (15, 60, 300)], .2)
+            for _ in range(4): self.assertEqual(l.wait(), 0); l.sent()
+            self.assertGreater(l.wait(), 9); clock[0] += 11; self.assertEqual(l.wait(), 0); l.heard({'X-Rate-Limit-Ip': '5:10:60,15:60:300', 'X-Rate-Limit-Ip-State': '1:10:0,14:60:0'})          # another program searched too
+            self.assertGreater(l.wait(), 45); clock[0] += 61; self.assertEqual(l.wait(), 0); l.heard({'Retry-After': '30'}); self.assertGreater(l.wait(), 30)
+
+    def test_market(self):
+        """Asks for less when hardly anything is found, remembers the answer, and a newer question replaces an older one."""
+        told, asked = [], []; m = trade.Market(lambda: 'L', lambda k, a: told.append((k, a)), lambda *_: None); s = trade.plan(self.item(), self.i); s['relax'] = True; first = s['need']
+
+        def call(lim, path, body=None):
+            asked.append(path)
+            if body: n = next((g['value']['min'] for g in body['query']['stats'] if g['type'] == 'count'), len(body['query']['stats'][0]['filters'])); return dict(id='q', total=0 if n == first else 40, result=[] if n == first else ['a', 'b'])
+            return dict(result=[dict(listing=dict(price=dict(amount=a, currency=c), indexed='2026-12-22T18:46:20Z', account=dict(name=w), in_demand=True), item=dict(ilvl=60, explicitMods=[])) for a, c, w in ((1, 'exalted', 'x'), (3, 'exalted', 'y'))])
+        m._call = call; m.job = (1, s, 'securable', False); m._do(m.job); self.assertEqual(told[-1][1]['state'], 'done'); self.assertLess(told[-1][1]['need'], first); self.assertEqual(len(asked), 3); self.assertEqual(len(told[-1][1]['rows']), 2)
+        self.assertAlmostEqual(trade.worth(told[-1][1]['rows'], {'Exalted Orb': .01}.get)[0], .02); s['need'] = told[-1][1]['need']; self.assertIsNotNone(m.look(s)); m._do((2, s, 'securable', False)); self.assertEqual(len(asked), 3)
+        m.search.until = time.time() + 5; old = (3, dict(s, need=1), 'securable', False); m.job = (4,); m._do(old); self.assertEqual(told[-1][1]['state'], 'wait'); self.assertEqual(len(asked), 3)
+
+
+class PanelTest(unittest.TestCase):
+    def test_place(self):
+        """Beside the description, never on it or on the item."""
+        for tip, cur in (((1163, 226, 757, 470), (1717, 749)), ((109, 56, 769, 633), (454, 744)), ((449, 0, 857, 630), (414, 413)), ((658, 0, 658, 372), (1359, 253)), ((1052, 39, 857, 550), (1516, 622)), ((932, 188, 989, 400), (1730, 612))):
+            x, y = panel.spot(tip, cur, (panel.WIDE, 500), 1920, 1080); a, b, w, h = tip; self.assertTrue(x + panel.WIDE <= a or x >= a + w or y + 500 <= b or y >= b + h, (tip, x, y)); self.assertFalse(x < cur[0] < x + panel.WIDE and y < cur[1] < y + 500)
+            self.assertTrue(0 <= x <= 1920 - panel.WIDE and 0 <= y <= 580)
+        x, y = panel.spot((1130, 573, 440, 122), (1445, 744), (panel.WIDE, 98), 1920, 1080, ((1292, 588, 622, 268),)); self.assertTrue(x + panel.WIDE <= 1292 or y + 98 <= 588 or y >= 856)           # the slots stay free
+
+    def test_card(self):
+        """Every part is drawn in both languages; conditions are switched and changed, and the market is asked again."""
+        from PySide6.QtWidgets import QApplication; from PySide6.QtGui import QImage
+        app = QApplication.instance() or QApplication([]); o = overlay.Overlay(dict(unit='div', hide_below_ex=0)); asked = []; T = TradeTest()
+        class P: rates = dict(exalted=300., chaos=25.); by_name = {}
+        class M:
+            def look(self, *a): return None
+            def ask(self, k, s, *a): asked.append(json.dumps(trade.query(s)))
+            def cancel(self): pass
+        for lang in ('th', 'en'):
+            text.use(lang); it = T.item(); s = trade.plan(it, T.i, dict(mods={stats.plain('#% to Fire Resistance'): [20, 40]})); s['fresh'] = lambda: s; c = panel.Panel(o, M(), lambda: P, dict(check_auto=True, trade_status='securable')); n = len(asked)
+            c.open(dict(key=1, item=it, search=s, info=dict(value=.5, chg=-20.), count=1, tip=(1163, 226, 757, 470), cur=(1717, 749), view=((0, 0, 1920, 1080), 1.), keep=(), expect=True)); self.assertTrue(c.isVisible()); self.assertEqual(len(asked), n + 1)
+            c.answer(1, dict(state='wait', left=9.)); self.assertIn('9', c.busy); c.answer(2, dict(state='busy')); self.assertIn('9', c.busy)                    # the second answer belongs to another item
+            c.answer(1, dict(state='done', id='q', league='L', total=12, need=2, rows=[dict(amount=a, cur='exalted', who=str(a), hot=a == 1, time=time.time() - 9999, ilvl=1, mods={}) for a in (1., 4., 5.)])); self.assertEqual((c.busy, c.s['need']), ('', 2))
+            row = next(r for r, a in c.hits if a == ('row', 0)); was = c.s['rows'][0]['on']; c.do(('row', 0)); self.assertNotEqual(c.s['rows'][0]['on'], was); low = c.s['rows'][0]['min']; c.do(('step', 0, 1)); self.assertGreater(c.s['rows'][0]['min'], low); self.assertTrue(c.s['rows'][0]['on'] and c.later.isActive())
+            c.do(('need', -1)); c.do(('flag', 0)); c.do(('pin',)); q = QImage(c.width(), c.height(), QImage.Format_ARGB32); q.fill(0); c.render(q); self.assertGreater(np.frombuffer(q.constBits(), np.uint8).reshape(c.height(), c.width(), 4)[..., :3].std(), 5); self.assertEqual([(a, r.getRect(), c.high) for r, a in c.hits if r.left() < 0 or r.right() > panel.WIDE or r.bottom() > c.high], []); c.do(('shut',)); self.assertFalse(c.isVisible())
+
+    def test_hover(self):
+        """The card comes when the mouse rests on an item and goes with the description."""
+        clock, cur, pic, ev = [0.], [(900, 560)], [TooltipTest().scene()], []; it = TradeTest().item()
+        class Cam:
+            def grab(self, w, r, box=None, *a): x0, y0, x1, y1 = box or (0, 0, 1920, 1080); return pic[0][y0:y1, x0:x1], 0.
+        class R:
+            def title(self, img, t): return dict(it, mods=[])
+            def body(self, img, t, i): i.update(it); return i
+        class W: cam = Cam(); names = {}; enabled = True
+        W.prices = type('P', (), dict(exact={}, by_name={'Candlemaker': dict(value=.1, name='Candlemaker')})); h = hover.Hover(W, ev.append, dict(language='en', ee2_dir=''), lambda *_: None); h.reader, h.stats, h.table = R(), TradeTest.i if hasattr(TradeTest, 'i') else stats.StatIndex(json.loads(gzip.open(stats.BASE, 'rt', encoding='utf-8').read()), 'en'), dict(uniques={})
+        def run(sec):
+            for _ in range(int(sec / .05)): clock[0] += .05; h.step(1, clock[0])
+        with mock.patch.object(hover.win, 'cursor', lambda: cur[0]), mock.patch.object(hover.win, 'rect', lambda w: (0, 0, 1920, 1080)), mock.patch.object(hover.time, 'monotonic', lambda: clock[0]):
+            run(1); self.assertEqual([bool(e and e['search']) for e in ev], [False, True]); self.assertEqual(ev[1]['info']['value'], .1); run(1); self.assertEqual(len(ev), 2); pic[0] = np.zeros_like(pic[0]); run(.5); self.assertIsNone(ev[-1])
+            pic[0] = TooltipTest().scene(); cur[0] = (1800, 1000); run(1); self.assertEqual(len(ev), 3)                                       # a header far away from the mouse is no description of an item under it
 
 
 class DrawTest(unittest.TestCase):

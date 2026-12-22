@@ -2,6 +2,7 @@
 import base64, hashlib, json, os, re, threading, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from paths import DATA, ICONS, UICONS
+from stats import plain
 
 API = 'https://poe.ninja/poe2/api/'
 UA = {'User-Agent': 'Mozilla/5.0 (price-overlay)', 'Accept': 'application/json'}
@@ -43,11 +44,21 @@ def _icon_meta(url):
         return 1, 1
 
 
+def rolls(l):
+    """The possible values of each stat of a unique: {text without numbers: [lowest, highest]}"""
+    out = {}; one = lambda s: float(s.replace(',', ''))
+    for m in [*l.get('implicitModifiers', []), *l.get('explicitModifiers', []), *l.get('grantedSkillModifiers', [])]:
+        t = re.sub(r'\[(?:[^\[\]|]*\|)?([^\[\]]*)\]', r'\1', m.get('text', '')); r = [tuple(sorted((one(a) * k, one(b or a) * k))) for sg, a, b in re.findall(r'([-+]?)\(?(-?\d[\d,]*(?:\.\d+)?)(?:-(-?\d[\d,]*(?:\.\d+)?)\))?', t) for k in [-1 if sg == '-' else 1]]
+        if m in l.get('grantedSkillModifiers', []): t = 'Grants Skill: ' + t
+        if r: out[plain(re.sub(r'\((-?\d[\d,.]*)--?\d[^()]*\)', r'\1', t))] = [sum(x[0] for x in r) / len(r), sum(x[1] for x in r) / len(r)]
+    return out
+
+
 class Prices:
     def __init__(self, league, log=print):
         self.league, self.log = league, log
         self.file = os.path.join(DATA, 'prices_' + re.sub(r'\W+', '_', league) + '.json')
-        self.items, self.rates, self.by_name, self.time, self.version = [], {}, {}, 0, 0
+        self.items, self.rates, self.by_name, self.time, self.version, self.exact, self.old = [], {}, {}, 0, 0, {}, False
         self.lock = threading.Lock(); self.error = None; self.fails, self.next, self.todo = 0, 0, 0
         try:
             with open(self.file, encoding='utf-8') as f: self._use(json.load(f))
@@ -57,12 +68,14 @@ class Prices:
         by = {i['name']: i for i in d['items'] if i['kind'] == 'x'}
         for i in sorted(d['items'], key=lambda i: (i.get('n', 9) < 3, i['value'])):      # cheapest variant that is really listed
             if i['kind'] != 'x': by.setdefault(i['name'], i)
+        self.old = any(i['kind'] == 'u' and 'mods' not in i for i in d['items'])          # saved by an older version: get it again now
+        self.exact = {(i['name'], i.get('base')): i for i in d['items'] if i['kind'] == 'u'}
         self.items, self.rates, self.by_name, self.time = d['items'], d['rates'], by, d['time']          # read by another thread: complete or not at all
         self.version += 1
 
     def due(self, minutes):
         """Time of the next automatic refresh. After a failure: again in 1, 2, 4, ... at most 15 minutes."""
-        return self.next if self.fails else self.time + minutes * 60
+        return self.next if self.fails else 0 if self.old else self.time + minutes * 60
 
     def update(self):
         """One automatic refresh; never raises."""
@@ -101,7 +114,7 @@ class Prices:
                 for l in d['lines']:
                     if l.get('primaryValue') is None or l.get('corrupted') and l['name'] in clean: continue      # some exist only corrupted
                     w, h = _icon_meta(l['icon'])
-                    items.append(dict(kind='t' if t == 'PrecursorTablets' else 'u', cat=t, name=l['name'], base=l.get('baseType'),
+                    items.append(dict(kind='t' if t == 'PrecursorTablets' else 'u', cat=t, name=l['name'], base=l.get('baseType'), mods=rolls(l),
                                       variant=l.get('variant'), n=l.get('listingCount', 0), value=l['primaryValue'] * f, chg=(l.get('sparkLine') or {}).get('totalChange'), w=w, h=h, url=l['icon'],
                                       icon='icons_unique/' + hashlib.sha1(l['icon'].encode()).hexdigest()[:16] + '.png'))
         if sum(i['kind'] == 'x' for i in items) < 100 or not rates.get('exalted'):
