@@ -45,3 +45,6 @@ py -3.12 -m venv .venv
 รายชื่อไอเทมสำรอง / Fallback item names: `python tools/make_names.py <EE2 folder>`.
 
 Third-party work: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). Fan project, not affiliated with Grinding Gear Games, poe.ninja or Exiled Exchange 2.
+
+โค้ดของโปรเจกต์นี้ใช้ใบอนุญาต [MIT](LICENSE) ส่วนงานของผู้อื่นใช้ใบอนุญาตของแต่ละงาน และภาพจากเกมเป็นของ Grinding Gear Games
+<br>The code of this project is under the [MIT license](LICENSE). Third-party parts keep their own licences; pictures from the game belong to Grinding Gear Games.
