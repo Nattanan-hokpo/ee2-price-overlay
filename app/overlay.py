@@ -1,9 +1,10 @@
 """The click-through picture drawn on top of the game."""
 import os, time
 import win
+from follow import place
 import numpy as np, cv2
-from PySide6.QtCore import QRectF, Qt, QPointF, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QRect, QRectF, Qt, QPointF, QTimer
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import QWidget
 from paths import DATA
 from text import span, t as T
@@ -29,12 +30,74 @@ def num(v):
     return f'{v:.1f}'.rstrip('0').rstrip('.') if v >= .995 else f'{v:.2f}'.rstrip('0') if v >= .095 else f'{v:.3f}'.rstrip('0')
 
 
-class Overlay(QWidget):
-    def __init__(self, cfg):
+class Glass(QWidget):
+    """A window over the game that can only be looked at: clicks go through."""
+    def __init__(self):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating); self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.setWindowTitle('EE2 Price Overlay'); self.cfg, self.st, self.rates, self.img = cfg, None, {}, {}
-        self.probe, self.nudge, self.raised = None, None, None      # is the mouse on an item? / look at the game now / called after the picture came to the front
+        self.setWindowTitle('EE2 Price Overlay'); self.raised = None                          # raised: called after the window came to the front
+
+    def cover(self, r):
+        if (self.x(), self.y(), self.width(), self.height()) != tuple(r): self.setGeometry(*r)
+        if not self.isVisible():
+            self.show()
+            if self.raised: self.raised()
+
+
+class Tags(Glass):
+    """The prices next to the labels on the ground. Moves them for every picture on the screen, with ready-made pictures of the tags."""
+    def __init__(self, look, follower, price):
+        """look: the Overlay (fonts, icons, units). price: name -> (value in divine, is it an estimate) or None."""
+        super().__init__(); self.look, self.follower, self.price = look, follower, price; self.drawn, self.made, self.key, self.view, self.idle = [], {}, None, None, 0.
+        self.eye = QTimer(self); self.eye.setTimerType(Qt.PreciseTimer); self.eye.setInterval(8); self.eye.timeout.connect(self.tick)
+
+    def wake(self, st):
+        """st: what the worker has seen, None when the game is not in front."""
+        self.view = st and (tuple(st['rect']), st['scale'])
+        if st is None: self.eye.stop(); self.drawn = []; self.hide()
+        elif not self.eye.isActive() and self.follower.tracks: self.idle = time.perf_counter(); self.eye.start()
+
+    def tag(self, name, n, h):
+        """-> picture of one price, or None (no price, or cheaper than the limit in the menu)"""
+        key = (self.look.cfg['unit'], self.look.cfg['hide_below_ex'], tuple(self.look.rates.items()), self.view[1])
+        if key != self.key: self.key = key; self.made.clear()
+        v = self.price(name); k = name, n, h, v
+        if k not in self.made:
+            pic = None
+            if v and v[0] * n >= self.look.low():
+                s = self.view[1]; pic = QPixmap(round(260 * s), round(h * s)); pic.fill(Qt.transparent); p = QPainter(pic); p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing); p.scale(s, s)
+                w = self.look.pill(p, 0, 0, h, v[0] * n, 14, v[1]); p.end(); pic = pic.copy(0, 0, round((w + 1) * s), pic.height())
+            if len(self.made) > 300: self.made.clear()
+            self.made[k] = pic
+        return self.made[k]
+
+    def tick(self):
+        now = time.perf_counter(); shot = self.follower.shot; out = []
+        if not self.view: return
+        r, s = self.view
+        for q in shot:
+            pic = self.tag(q[0], q[1], min(24, round(q[5] / s)))
+            if pic is None: continue
+            x, y = place(q, now); X = round(x + q[4] + 4 * s)
+            if X + pic.width() > r[2]: X = round(x - 4 * s) - pic.width()                  # no room on the right
+            out.append((pic, X, round(y + (q[5] - pic.height()) / 2)))
+        if out: self.idle = now; self.cover(r)
+        elif now - self.idle > 1: self.eye.stop(); self.hide()
+        if [(id(p), x, y) for p, x, y in out] != [(id(p), x, y) for p, x, y in self.drawn]:
+            old, self.drawn = self.drawn, out; g = QRegion()
+            for p, x, y in old + out: g += QRect(x, y, p.width(), p.height())
+            self.update(g)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        for pic, x, y in self.drawn: p.drawPixmap(x, y, pic)
+        p.end()
+
+
+class Overlay(Glass):
+    def __init__(self, cfg):
+        super().__init__(); self.cfg, self.st, self.rates, self.img = cfg, None, {}, {}
+        self.probe, self.nudge = None, None                          # is the mouse on an item? / look at the game now
         self.tucked, self.hot = False, 0; self.eye = QTimer(self); self.eye.setInterval(25); self.eye.timeout.connect(self.peek)
 
     def peek(self):
@@ -49,21 +112,16 @@ class Overlay(QWidget):
             if self.nudge: self.nudge()
 
     def update_state(self, st, rates):
-        self.rates = rates; empty = st is None or not (st['stash'] or st['inv'] or st['ground'])
+        self.rates = rates; empty = st is None or not (st['stash'] or st['inv'])
         if empty:
             self.st = None; self.tucked = False; self.eye.stop()
             if self.isVisible(): self.hide()
             return
-        self.st = st; x, y, w, h = st['rect']
-        if (self.x(), self.y(), self.width(), self.height()) != (x, y, w, h): self.setGeometry(x, y, w, h)
-        if (st['stash'] or st['inv']) and self.probe:
+        self.st = st
+        if self.probe:
             if not self.eye.isActive(): self.eye.start()
             self.peek()
-        else: self.tucked = False; self.eye.stop()
-        if not self.isVisible():
-            self.show()
-            if self.raised: self.raised()
-        self.update()
+        self.cover(st['rect']); self.update()
 
     # ---- helpers -----------------------------------------------------------------------------------------------
     def icon(self, rel):
@@ -92,6 +150,10 @@ class Overlay(QWidget):
         p.setFont(f); p.setPen(colour or self.tone(v)); p.drawText(QRectF(right - s - 2 - w - 2, cy - px, w + 2, 2 * px), Qt.AlignVCenter | Qt.AlignRight, t)
         return right - s - 4 - w
 
+    def low(self):
+        """Tags below this value stay hidden."""
+        return self.cfg['hide_below_ex'] / (self.rates.get('exalted') or 300)
+
     @staticmethod
     def tone(v): return GOLD if v >= 1 else INK if v >= .1 else DIM
 
@@ -108,10 +170,7 @@ class Overlay(QWidget):
         st = self.st
         if not st: return
         p = QPainter(self); p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing)
-        p.scale(st['scale'], st['scale']); W = self.width() / st['scale']; low = self.cfg['hide_below_ex'] / (self.rates.get('exalted') or 300)
-        for i in st['ground']:
-            if i['value'] < low: continue
-            y = i['y'] + max(0, (i['h'] - 24) / 2); self.pill(p, i['x'] + i['w'] + 4, y, min(24, i['h']), i['value'], 14, i['approx'])
+        p.scale(st['scale'], st['scale']); W = self.width() / st['scale']; low = self.low()
         for side in ('stash', 'inv'):
             s = st[side]
             if not s: continue

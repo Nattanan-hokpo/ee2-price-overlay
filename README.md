@@ -36,7 +36,8 @@ py -3.12 -m venv .venv
 | `app/worker.py` | background loop: prices on a schedule, looks at the game, decides what to show |
 | `app/prices.py` | poe.ninja prices and pictures (only changed lists are sent again) |
 | `app/scan.py`, `icons.py`, `glyphs.py`, `panels.py` | stash and inventory: slots, icons, counts, tiers |
-| `app/ground.py`, `ocr.py`, `names.py` | labels on the ground |
+| `app/ground.py`, `ocr.py`, `names.py` | labels on the ground: finding and reading them |
+| `app/follow.py`, `wgc.py` | keeps the prices beside moving labels: fast screen pictures and label tracking |
 | `app/store.py` | remembered tabs, history, export |
 | `app/overlay.py`, `main.py`, `text.py` | drawing, tray menu, Thai and English texts |
 

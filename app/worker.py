@@ -3,6 +3,7 @@ import threading, time, traceback
 import numpy as np, cv2
 from ctypes import wintypes as W
 import names, win
+from follow import Camera, Follower
 from ground import Ground
 from ocr import Ocr
 from panels import CELL, INV, STASH
@@ -29,7 +30,7 @@ class Worker(threading.Thread):
         super().__init__(daemon=True); self.cfg, self.publish, self.log = cfg, publish, log
         self.stop, self.reload = threading.Event(), threading.Event(); self.status = T('starting'); self.want = None; self.prices = None; self.forget = False; self.book_version = -1; self.now = False
         self.caches, self.inv_cache, self.cur, self.settle, self.last = {}, {}, None, 0, None; self.enabled = True
-        self.title_ok = None; self.store = None; self.ms = 0; self.logged = set(); self.gbox, self.gfull = None, 0
+        self.title_ok = None; self.store = None; self.ms = 0; self.logged = set(); self.cam = Camera(log); self.follow = Follower(self.cam, log)
         self.frame, self.tip, self.nudge, self.preview = None, False, threading.Event(), False
 
     # ---- prices ------------------------------------------------------------------------------------------------
@@ -75,7 +76,7 @@ class Worker(threading.Thread):
             self.prices = Prices(self.cfg['league'], self.log); self.store = Store(self.cfg['league']); self.book_version = -1
             threading.Thread(target=self._price_loop, daemon=True).start()
         except Exception: self.log(traceback.format_exc()); self.status = T('failed'); return
-        cap, hwnd, errs = win.Capture(), None, 0; self.saved = time.time()
+        hwnd, errs, shown = None, 0, 0.; self.follow.start(); self.saved = time.time()
         while not self.stop.is_set():
             wait = .3
             try:
@@ -87,27 +88,28 @@ class Worker(threading.Thread):
                 r = win.rect(hwnd) if hwnd else None
                 if not r: self.status = T('wait_game'); self._save(); self._out(None); time.sleep(1.5); continue
                 if not self.enabled or win.u.GetForegroundWindow() != hwnd and not (self.preview and win.in_view(hwnd, r)): self.status = T('ready'); self._save(); self._out(None); time.sleep(.25); continue
-                t = time.perf_counter(); img = cap.grab(hwnd, r[2], r[3])
-                if img is not None:
+                t = time.perf_counter(); f = self.cam.grab(hwnd, r, None, max(shown, t - .06), .25, True)
+                if f is not None:
+                    raw, shown = f; img = raw
                     s = r[3] / H
                     if r[3] != H: img = cv2.resize(img, (round(r[2] / s), H), interpolation=cv2.INTER_AREA if s > 1 else cv2.INTER_CUBIC)
-                    cx, cy = win.cursor(); st = self.look(img, ((cx - r[0]) / s, (cy - r[1]) / s)); st['rect'], st['scale'] = r, s
+                    cx, cy = win.cursor(); st = self.look(img, ((cx - r[0]) / s, (cy - r[1]) / s), (raw, shown, s, (hwnd, r))); st['rect'], st['scale'] = r, s
                     self.status = T('ready'); self._out(st); self.ms = .8 * self.ms + .2 * (time.perf_counter() - t) * 1e3
-                    wait = .03 if st['ground'] else .11 if st['stash'] or st['inv'] else .3
+                    wait = .11 if st['stash'] or st['inv'] else .15              # between two looks the follower keeps the prices on their labels
                 self._save()
                 errs = 0
             except Exception:
                 errs += 1
                 if errs < 4: self.log(traceback.format_exc())
-                hwnd = None; wait = 1
+                hwnd = None; wait = 1; self.cam.failed()
             self.nudge.wait(wait * self.cfg['slow']); self.nudge.clear()
-        self.store.save(); cap.close()
+        self.follow.stop.set(); self.follow.go.set(); self.follow.join(1); self.store.save(); self.cam.close()
 
     def _save(self):
         if time.time() - self.saved > 10: self.store.save(); self.saved = time.time()
 
     def _out(self, st):
-        if st is None: self.frame = None
+        if st is None: self.frame = None; self.follow.clear()
         if st is not None or self.last is not None: self.last = st; self.publish(st)
 
     def over_item(self, cur):
@@ -122,26 +124,21 @@ class Worker(threading.Thread):
         return any(W + a < x < W + b and c < y < d for a, b, c, d in WORN)
 
     # ---- one frame ---------------------------------------------------------------------------------------------
-    def look(self, img, cur):
+    def look(self, img, cur, src=None):
+        """img: the game at a height of 1080. src: (original picture, its moment, scale, (window, client area)) for the labels on the ground."""
         W = img.shape[1]; P = self.scan.panels; st = dict(stash=None, inv=None, ground=[])
         so = P.is_open(img, 'stash'); io = P.is_open(img, 'inv'); self.frame = (img, so, io); self.tip = self.over_item(cur)
         if so and self.cfg['show_stash']: st['stash'] = self._stash(img, cur, so == 2)
         if not so: self.cur = None; self.title_ok = None
         if io and self.cfg['show_inventory']: st['inv'] = self._inv(img, cur, W)
         if self.cfg['show_ground'] and not (so and io) and not self.tip:              # the words of a tooltip are no labels
-            x0, x1 = 668 if so else 0, W - 665 if io else W
-            y0, y1 = 40, 880; now = time.time(); box = self.gbox
-            if box and now - self.gfull < .3:                                    # between full looks only follow the labels that are there
-                x0, x1, y0, y1 = max(x0, box[0] - 130), min(x1, box[1] + 130), max(y0, box[2] - 100), min(y1, box[3] + 100)
-            else: self.gfull = now
-            res = [dict(i, x=i['x'] + x0, y=i['y'] + y0) for i in self.ground.read(img[y0:y1, x0:x1])] if x1 - x0 > 60 and y1 - y0 > 40 else []
-            self.gbox = (min(i['x'] for i in res), max(i['x'] + i['w'] for i in res), min(i['y'] for i in res), max(i['y'] + i['h'] for i in res)) if res else None
-            b = self.prices.by_name
-            for t in self.ground.fresh:
-                if t not in self.logged and len(self.logged) < 3000: self.logged.add(t); self.log('label: ' + t)
-            self.ground.fresh = []
-            for i in res:
-                if i['name'] in b: st['ground'].append(dict(i, value=b[i['name']]['value'] * i['n'], approx=b[i['name']]['kind'] != 'x'))
+            x0, x1, y0, y1 = 668 if so else 0, W - 665 if io else W, 40, 880; raw, t, s, view = src or (img, 0., 1., (0, (0, 0, W, H))); sure = [(q[0] / s - x0, q[1] / s - y0, q[2] / s, q[3] / s, *q[4:]) for q in self.follow.known(t)]
+            res = [dict(i, x=i['x'] + x0, y=i['y'] + y0) for i in self.ground.read(img[y0:y1, x0:x1], sure=sure)] if x1 - x0 > 60 else []
+            for q in self.ground.fresh:
+                if q not in self.logged and len(self.logged) < 3000: self.logged.add(q); self.log('label: ' + q)
+            self.ground.fresh = []; st['ground'] = [i for i in res if i['name'] in self.prices.by_name]
+            self.follow.offer(view, raw, t, [dict(i, x=i['x'] * s, y=i['y'] * s, w=i['w'] * s, h=i['h'] * s) for i in st['ground']])
+        elif not self.cfg['show_ground'] or so and io: self.follow.clear()
         if self.cfg['show_session'] and self.store.base_inv is not None: st['session'] = (self.store.gain(self.value), time.time() - self.store.start)
         return st
 

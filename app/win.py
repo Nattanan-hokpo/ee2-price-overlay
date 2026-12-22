@@ -19,7 +19,7 @@ g.SelectObject.restype = W.HGDIOBJ; g.SelectObject.argtypes = [W.HDC, W.HGDIOBJ]
 k.CreateMutexW.restype = W.HANDLE; k.CreateMutexW.argtypes = [C.c_void_p, W.BOOL, W.LPCWSTR]
 k.CreateEventW.restype = W.HANDLE; k.CreateEventW.argtypes = [C.c_void_p, W.BOOL, W.BOOL, W.LPCWSTR]; k.SetEvent.argtypes = k.ResetEvent.argtypes = [W.HANDLE]
 k.WaitForSingleObject.argtypes = [W.HANDLE, W.DWORD]; k.OpenMutexW.restype = W.HANDLE; k.OpenMutexW.argtypes = [W.DWORD, W.BOOL, W.LPCWSTR]
-k.OpenProcess.restype = W.HANDLE; k.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]; k.CloseHandle.argtypes = [W.HANDLE]
+k.GetCurrentThread.restype = W.HANDLE; k.SetThreadPriority.argtypes = [W.HANDLE, C.c_int]; k.OpenProcess.restype = W.HANDLE; k.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]; k.CloseHandle.argtypes = [W.HANDLE]
 k.QueryFullProcessImageNameW.argtypes = [W.HANDLE, W.DWORD, W.LPWSTR, C.POINTER(W.DWORD)]
 
 
@@ -44,6 +44,11 @@ def rect(hwnd):
 def in_view(hwnd, r):
     """Can the game be seen although another window (our own menu) is in front? Looks at three points of it."""
     return sum(u.GetAncestor(u.WindowFromPoint(W.POINT(int(r[0] + r[2] * x), int(r[1] + r[3] * y))), 2) == hwnd for x, y in ((.2, .2), (.5, .2), (.5, .5))) >= 2
+
+
+def frame_offset(hwnd, r):
+    """Where the client area starts in a picture of the whole window (title bar and border of a windowed game)."""
+    q = W.RECT(); return (r[0] - q.left, r[1] - q.top) if C.windll.dwmapi.DwmGetWindowAttribute(W.HWND(hwnd), 9, C.byref(q), 16) == 0 else (0, 0)
 
 
 def cursor():

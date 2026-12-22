@@ -208,6 +208,98 @@ class HoverTest(unittest.TestCase):
         time.sleep(.2); o.peek(); self.assertTrue(seen()[0]); o.update_state(None, {}); self.assertFalse(o.eye.isActive() or o.isVisible())
 
 
+class FollowTest(unittest.TestCase):
+    """Prices stay glued to labels that move."""
+    @staticmethod
+    def word(t, w=160, h=34):
+        im = np.full((h, w, 3), 8, np.uint8); cv2.rectangle(im, (0, 0), (w - 1, h - 1), (130, 175, 220), 1); cv2.putText(im, t, (8, 23), cv2.FONT_HERSHEY_SIMPLEX, .55, (130, 175, 220), 1, cv2.LINE_AA); return im
+
+    def play(self, labels, way, hide=lambda i, k: False, steps=60, dt=1 / 45):
+        """labels: [(text, x, y)]; way(i) -> how far everything has moved in picture i. -> (follower, [(picture, shot, true positions)])"""
+        import follow
+        bg = cv2.GaussianBlur(np.random.default_rng(3).integers(0, 90, (700, 1200, 3), np.uint8), (9, 9), 0); clock = [100.]; pics = []
+        for i in range(steps):
+            im = np.roll(bg, tuple(int(v) for v in way(i)[::-1]), (0, 1)); at = [(round(x + way(i)[0]), round(y + way(i)[1])) for _, x, y in labels]
+            for k, (t, _, _) in enumerate(labels):
+                if not hide(i, k): x, y = at[k]; w = self.word(t); im[y:y + w.shape[0], x:x + w.shape[1]] = w
+            pics.append((im, at))
+        class Cam:
+            i = 0
+            def grab(c, hwnd, r, box, since, wait): x0, y0, x1, y1 = box; return pics[c.i][0][y0:y1, x0:x1], 100 + c.i * dt
+        cam = Cam(); f = follow.Follower(cam, self.fail); view = (1, (0, 0, 1200, 700)); out = []; f.offer(view, pics[0][0], 100., [dict(name=t, n=1, x=pics[0][1][k][0], y=pics[0][1][k][1], w=160, h=34) for k, (t, _, _) in enumerate(labels)])
+        with mock.patch.object(follow.time, 'perf_counter', lambda: clock[0]):
+            for i in range(1, steps): cam.i = i; clock[0] = 100 + i * dt + .01; f.step(); out.append((i, f.shot, pics[i][1]))
+        return f, out
+
+    def test_walking(self):
+        import follow
+        way = lambda i: (min(i, 40) * 9., -min(i, 40) * 5.); f, out = self.play([('Orb of Chance', 200, 400), ('Orb of Chance', 200, 436), ('Regal Orb', 420, 380)], way)          # two equal labels, one below the other
+        for i, shot, at in out: self.assertEqual([(round(q[2]), round(q[3])) for q in shot], at, i)
+        i, shot, _ = out[20]; now = 100 + i / 45 + .03; x, y = follow.place(shot[0], now); d = (.03 + follow.LEAD) * 45; self.assertAlmostEqual(x, shot[0][2] + 9 * d, delta=1); self.assertAlmostEqual(y, shot[0][3] - 5 * d, delta=1)
+        self.assertEqual(follow.place(out[-1][1][0], 200)[0], out[-1][1][0][2])                                # standing still: nothing drifts away
+        self.assertEqual(follow.place(shot[0], now + 9), follow.place(shot[0], now + 5))                       # and no price flies off when the pictures stop
+
+    def test_picked_up_and_hidden(self):
+        way = lambda i: (i * 6., 0.); f, out = self.play([('Orb of Chance', 200, 400), ('Regal Orb', 420, 380)], way, lambda i, k: k == 0 and i >= 20 or k == 1 and i == 30)
+        self.assertEqual([len(s) for _, s, _ in out][16:26], [2, 2, 2, 1, 1, 1, 1, 1, 1, 1]); self.assertEqual([q.what[0] for q in f.tracks], ['Regal Orb']); self.assertEqual([round(q[2]) for q in out[-1][1]], [out[-1][2][1][0]])
+
+    def test_late_reading(self):
+        """A label that was read from an older picture is found where it is now, and is not added twice."""
+        import follow
+        way = lambda i: (i * 8., 0.); f, out = self.play([('Orb of Chance', 200, 400), ('Regal Orb', 420, 380)], way, steps=30); im = np.full((700, 1200, 3), 40, np.uint8); w = self.word('Exalted Orb'); im[500:534, 300:460] = w; t = 100 + 24 / 45
+        f.offer(f.view, im, t, [dict(name='Exalted Orb', n=2, x=300, y=500, w=160, h=34), dict(name='Orb of Chance', n=1, x=200 + 24 * 8, y=400, w=160, h=34)]); self.assertEqual(len(f.tracks), 3); self.assertAlmostEqual(f.tracks[2].guess[0], 300 + 5 * 8, delta=1)
+
+    def test_numbers_are_read_three_times(self):
+        import follow
+        q = follow.Track('Uncut Skill Gem (Level 8)', 1, 0, 0, 0, np.zeros((34, 160), np.uint8), None); self.assertFalse(q.settled()); q.votes['Uncut Skill Gem (Level 9)', 1] += 2; self.assertTrue(q.settled()); self.assertEqual(q.what[0], 'Uncut Skill Gem (Level 9)')
+        self.assertTrue(follow.Track('Regal Orb', 1, 0, 0, 0, np.zeros((34, 160), np.uint8), None).settled()); self.assertFalse(follow.Track('Regal Orb', 2, 0, 0, 0, np.zeros((34, 160), np.uint8), None).settled())
+
+
+class GroundTest(unittest.TestCase):
+    def ground(self, words):
+        """words: what the reader says, one answer after the other."""
+        import ground
+        class Reader:
+            asked = 0
+            def read(s, imgs, batch=8): s.asked += len(imgs); return [(words.pop(0), .9) for _ in imgs]
+        names_ = {k: k for k in ('Orb of Chance', 'Uncut Skill Gem (Level 8)', 'Uncut Skill Gem (Level 9)')}; r = Reader(); return ground.Ground(r, names.NameIndex(names_, names_)), r
+
+    def scene(self, text):
+        im = np.full((200, 500, 3), 60, np.uint8); im[80:114, 100:320] = FollowTest.word(text, 220); return im
+
+    def test_every_label_style_is_found(self):
+        """Dark or bright, with and without a border, text up to 4 pixels from the edge, at every pixel position, and behind a health bar."""
+        import ground
+        bg = cv2.GaussianBlur(np.random.default_rng(5).integers(0, 160, (160, 400, 3), np.uint8), (7, 7), 0); (tw, _), _ = cv2.getTextSize('Omen of the Hunt', cv2.FONT_HERSHEY_SIMPLEX, .6, 1)
+        for fill, edge, ink in (((90, 105, 245), (0, 0, 0), (0, 0, 0)), ((100, 180, 240), (0, 0, 0), (0, 0, 0)), ((8, 8, 8), (130, 175, 220), (130, 175, 220)), ((205, 197, 0), (255, 255, 0), (28, 28, 28)), ((79, 165, 255), (79, 165, 255), (0, 0, 255)), ((70, 0, 30), None, (230, 120, 120))):
+            for dx in range(4):
+                for bar in (False, True):
+                    im = bg.copy(); x, y, w, h = 80 + dx, 60, tw + 8, 34; im[y:y + h, x:x + w] = fill; cv2.putText(im, 'Omen of the Hunt', (x + 4, y + 23), cv2.FONT_HERSHEY_SIMPLEX, .6, ink, 1, cv2.LINE_AA)
+                    if edge: cv2.rectangle(im, (x, y), (x + w - 1, y + h - 1), edge, 1)
+                    if bar: im[y + 14:y + 24, x + 60:x + 120] = (40, 140, 30)
+                    b = ground.find_boxes(im); self.assertEqual(len(b), 1, (fill, dx, bar, b)); self.assertTrue(np.abs(np.array(b[0]) - (x, y, w, h)).max() <= 3, (fill, dx, bar, b))
+
+    def test_unreadable_is_tried_again(self):
+        g, r = self.ground(['Orb xx', 'Orb of Chance']); im = self.scene('Orb of Chance'); self.assertEqual(g.read(im, now=0), []); n = r.asked; self.assertEqual(g.read(im, now=.1), []); self.assertEqual(r.asked, n)          # not at once
+        self.assertEqual([i['name'] for i in g.read(im, now=1)], ['Orb of Chance']); n = r.asked; self.assertEqual([i['name'] for i in g.read(im, now=1.1)], ['Orb of Chance']); self.assertEqual(r.asked, n)                            # known now
+
+    def test_levels_are_not_mixed_up(self):
+        g, r = self.ground(['Uncut Skill Gem (Level 8)', 'Uncut Skill Gem (Level 9)', 'x']); self.assertEqual(g.read(self.scene('Uncut Gem (Lv 8)'), now=0)[0]['name'], 'Uncut Skill Gem (Level 8)')
+        b = g.read(self.scene('Uncut Gem (Lv 9)'), now=.1); self.assertEqual(b[0]['name'], 'Uncut Skill Gem (Level 9)')                      # looks the same to the memory of labels
+        n = r.asked; b = b[0]; self.assertEqual(g.read(self.scene('Uncut Gem (Lv 9)'), now=.2, sure=[(b['x'], b['y'], b['w'], b['h'], b['name'], 1)])[0]['name'], b['name']); self.assertEqual(r.asked, n)          # followed: no reading
+
+
+class TagTest(unittest.TestCase):
+    def test_tags(self):
+        """Drawn beside the label, on the other side at the edge of the screen, gone with the game."""
+        from PySide6.QtWidgets import QApplication; from PySide6.QtGui import QImage
+        app = QApplication.instance() or QApplication([]); now = time.perf_counter(); o = overlay.Overlay(dict(unit='ex', hide_below_ex=1)); o.rates = dict(exalted=300, chaos=25)
+        class F: tracks = [1]; shot = (('A', 1, 300., 200., 160, 34, 0., 0., now), ('B', 1, 1000., 300., 160, 34, 0., 0., now), ('Cheap', 1, 300., 400., 160, 34, 0., 0., now), ('None', 1, 300., 500., 160, 34, 0., 0., now))
+        t = overlay.Tags(o, F, {'A': (.5, False), 'B': (2., True), 'Cheap': (.001, False)}.get); t.wake(dict(rect=(0, 0, 1200, 700), scale=1.)); t.tick(); self.assertTrue(t.isVisible() and t.eye.isActive()); self.assertEqual([(x, y) for _, x, y in t.drawn][0], (464, 205)); self.assertEqual(len(t.drawn), 2)
+        p, x, y = t.drawn[1]; self.assertEqual(x + p.width(), 996); q = QImage(1200, 700, QImage.Format_ARGB32); q.fill(0); t.render(q); a = np.frombuffer(q.constBits(), np.uint8).reshape(700, 1200, 4)[..., 3]; ys, xs = np.where(a > 0); self.assertTrue(ys.min() >= 205 and ys.max() < 332 and xs.max() < 997)
+        F.shot = (); t.tick(); self.assertEqual(t.drawn, []); t.wake(None); self.assertFalse(t.isVisible() or t.eye.isActive())
+
+
 class DrawTest(unittest.TestCase):
     def test_numbers(self):
         self.assertEqual([overlay.num(v) for v in (0, .001, .028, .19, 1.04, 9.94, 12.6, 2679)], ['0', '<0.01', '0.028', '0.19', '1', '9.9', '13', '2,679'])
@@ -223,7 +315,7 @@ class DrawTest(unittest.TestCase):
                     T = [('Tab %d' % i, i * .3, i == tabs - 1) for i in range(tabs)]; t = [('Item', 3, .5, 'none.png', c) for c in (None, 50, -50, 3, 9999, 0, 11, -11)[:top]]
                     s = dict(items=[it, dict(it, low=24), dict(it, low=0)], total=5., unpriced=2, top=t, more=(4, 1.) if top else (0, 0))
                     o = overlay.Overlay(dict(unit=unit, hide_below_ex=0, show_session=True, show_graph=True)); o.rates = dict(exalted=300, chaos=25)
-                    o.st = dict(rect=(0, 0, 1920, 1080), scale=1., ground=[dict(x=900, y=500, w=90, h=22, value=.3, approx=False)], stash=dict(s, tabs=T, today=-1., hist=[[now - i * 900, 5 + i % 7] for i in range(hist)][::-1], age=age), inv=s, session=(-.2, 9000))
+                    o.st = dict(rect=(0, 0, 1920, 1080), scale=1., stash=dict(s, tabs=T, today=-1., hist=[[now - i * 900, 5 + i % 7] for i in range(hist)][::-1], age=age), inv=s, session=(-.2, 9000))
                     o.resize(1920, 1080); q = QImage(1920, 1080, QImage.Format_ARGB32); q.fill(0); o.render(q); a = np.frombuffer(q.constBits(), np.uint8).reshape(1080, 1920, 4)[:, 676:976, 3]
                     ys = np.where(a.any(1))[0]; seen += len(ys) > 0; self.assertTrue(not len(ys) or ys.max() < 885, (unit, tabs, int(ys.max()) if len(ys) else 0))
         self.assertGreater(seen, 30)

@@ -7,7 +7,7 @@ import text, win
 from PySide6.QtCore import QAbstractNativeEventFilter, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QLabel, QMenu, QMessageBox, QSystemTrayIcon, QVBoxLayout
-from overlay import Overlay
+from overlay import Overlay, Tags
 from paths import APP, FROZEN, LOGS, ROOT
 from text import t as T
 from version import REPO, VERSION
@@ -197,12 +197,14 @@ class Hotkey(QAbstractNativeEventFilter):
 
 
 def main():
+    sys.setswitchinterval(.001)                              # reading names must not hold up the moving prices
     app = QApplication(sys.argv); app.setQuitOnLastWindowClosed(False); app.setApplicationName(NAME); app.setWindowIcon(QIcon(os.path.join(APP, 'overlay.ico')))
     new = not os.path.exists(CFG); cfg = load_cfg()
     if not win.single_instance():
         text.use(cfg['language'] if cfg['language'] in ('th', 'en') else ee2_settings().get('language') or game_language() or 'auto'); QMessageBox.information(None, NAME, T('already')); return
     run = resolve(cfg); log(f'start {VERSION}: league={run["league"]} language={run["language"]} ee2={"found" if run["ee2_dir"] else "not found"} frozen={FROZEN}')
-    bus = Bus(); ov = Overlay(run); wk = Worker(run, bus.state.emit, log); bus.state.connect(lambda s: ov.update_state(s, wk.prices.rates if wk.prices else {}))
+    bus = Bus(); ov = Overlay(run); wk = Worker(run, bus.state.emit, log); price = lambda n: (lambda i: i and (i['value'], i['kind'] != 'x'))(wk.prices.by_name.get(n)); tags = Tags(ov, wk.follow, price)
+    bus.state.connect(lambda s: (ov.update_state(s, wk.prices.rates if wk.prices else {}), tags.wake(s)))
     tray = QSystemTrayIcon(QIcon(os.path.join(APP, 'overlay.ico'))); menu = Menu(); found = ['']
     ov.probe, ov.nudge = wk.over_item, wk.nudge.set
 
@@ -270,7 +272,7 @@ def main():
 
     def preview(on): wk.preview = on; wk.nudge.set()          # the game stays covered with prices while the menu is open, so every change can be seen
     menu.aboutToShow.connect(lambda: preview(True)); menu.aboutToHide.connect(lambda: preview(False))
-    ov.raised = lambda: [m.raise_() for m in [menu] + menu.findChildren(QMenu) if m.isVisible()]
+    ov.raised = tags.raised = lambda: [m.raise_() for m in [menu] + menu.findChildren(QMenu) if m.isVisible()]
 
     bye = win.quit_event()
 
