@@ -29,6 +29,20 @@ class Panels:
             n += cv2.matchTemplate(win, p, cv2.TM_CCOEFF_NORMED).max() > .86
         return n
 
+    def dialog(self, img, tip=(0, 0, 0, 0)):
+        """Is a window open in the middle, such as an NPC's shop or the one for the price of an item to sell? It has the same red cross as the panels, and
+        everything behind it is darker. tip: the description on the screen (x, y, w, h), which darkens what it covers as well."""
+        W = img.shape[1]; x = next(p for a, _, p in self.lm['stash'] if a == 612)[5:27, 5:27]; q = cv2.cvtColor(img[150:760, 700:max(730, W - 500)], cv2.COLOR_BGR2GRAY)
+        if cv2.matchTemplate(q, x, cv2.TM_CCOEFF_NORMED).max() > .8: return True
+        light = []
+        for k, L in self.lm.items():
+            for x, y, p in L:
+                X = x if k.startswith('stash') else W + x; h, w = p.shape
+                if X < 1 or X + w + 1 > W or X < tip[0] + tip[2] + 8 and X + w > tip[0] - 8 and y < tip[1] + tip[3] + 8 and y + h > tip[1] - 8: continue
+                g = cv2.cvtColor(img[max(0, y - 1):y + h + 1, X - 1:X + w + 1], cv2.COLOR_BGR2GRAY); m, _, at, _ = [cv2.minMaxLoc(cv2.matchTemplate(g, p, cv2.TM_CCOEFF_NORMED))[n] for n in (1, 0, 3, 2)]
+                if m > .75: light.append(float(g[at[1]:at[1] + h, at[0]:at[0] + w].std() / (p.std() + 1e-3)))
+        return len(light) > 1 and float(np.median(light)) < .7
+
     def is_open(self, img, side):
         """-> 2: the header is visible, 1: open but a tooltip hides the header, 0: closed. Any two landmarks count."""
         if self._hits(cv2.cvtColor(img[:110], cv2.COLOR_BGR2GRAY), side) >= 2: return 2

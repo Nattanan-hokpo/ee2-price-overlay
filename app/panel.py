@@ -11,6 +11,7 @@ from overlay import CARD, DIM, DOWN, GOLD, INK, LINE
 from text import span, t as T
 
 WIDE = 392
+PRICE_WINDOW = (-260, 378, 520, 322)          # where the game asks for the price of an item to sell; x from the middle of the screen
 NAME = dict(unique=QColor('#e8853f'), rare=QColor('#f2e35c'), magic=QColor('#9a9aff'), normal=INK, currency=QColor('#cdbf95'), gem=QColor('#3fc4bb'))
 BACK, SOFT, MARK, LIT = QColor(14, 16, 19, 225), QColor(255, 255, 255, 20), QColor(242, 227, 92, 60), QColor(255, 255, 255, 34)
 
@@ -44,9 +45,9 @@ class Panel(QWidget):
         if d['search'] is not None and self.s is None:
             self.s = d['search']; self.ans = self.market.look(self.s, self.cfg['trade_status'])
             if self.ans is None and self.cfg['check_auto'] and self.s['auto']: self.s['relax'] = not self.s.get('touched'); self.ask()
-        self.compose()
+        self.compose(); self.last = d
         if new or d['view'] != self.view:
-            self.view = d['view']; r, s = self.view; self.scale = s; room = (WIDE, max(self.high, 520 if d['expect'] else self.high)); x, y = spot(d['tip'], d['cur'], room, r[2] / s, r[3] / s, d['keep']); self.at = (x, y)
+            self.view = d['view']; r, s = self.view; self.scale = s; room = (WIDE, self.high + (0 if not d['expect'] or self.ans else 70 if self.s else 220)); x, y = spot(d['tip'], d['cur'], room, r[2] / s, r[3] / s, d['keep']); self.at = (x, y)
             self.below = y + room[1] / 2 < d['cur'][1] and y + room[1] > 0 and d['expect'] and y + room[1] <= d['cur'][1]          # stands above the mouse: grow upwards
         self.fit(); self.eye.start()
 
@@ -66,6 +67,13 @@ class Panel(QWidget):
         g = win.u.GetForegroundWindow()
         if g != self.front[0]: self.front = (g, not g or 'pathofexile' in win.exe_of(g) or win.own(g))
         return self.front[1]
+
+    def clicked(self, shop=False):
+        """A click in the game: the player does something, so out of the way. A pinned card only makes room for the window with the price of a sale."""
+        if self.key is None or self.far() == 0: return
+        if not self.pin: self.shut()
+        elif shop and self.isVisible():
+            r, s = self.view; d = self.last; W = r[2] / s; self.at = spot(d['tip'], d['cur'], (WIDE, self.high), W, r[3] / s, (*d['keep'], (W / 2 + PRICE_WINDOW[0], *PRICE_WINDOW[1:]))); self.fit()
 
     def shut(self):
         self.eye.stop(); self.later.stop(); self.pin = self.away = False; self.key = None; self.market.cancel(); self.hide()
@@ -93,7 +101,7 @@ class Panel(QWidget):
         if a['state'] == 'done':
             self.busy = ''; self.ans = a
             if a['need'] != self.s['need']: self.s['need'] = a['need']
-        else: self.busy = T('trade_wait', round(a['left']) or 1) if a['state'] in ('wait', 'limit') else T('trade_busy') if a['state'] == 'busy' else T('trade_error', a.get('text', ''))
+        else: self.busy = T('trade_wait', T('sec', round(a['left']) or 1) if a['left'] < 90 else span(a['left'] + 59)) if a['state'] in ('wait', 'limit') else T('trade_busy') if a['state'] == 'busy' else T('trade_error', a.get('text', ''))
         self.redo()
 
     def redo(self): self.compose(); self.fit() if self.isVisible() else None

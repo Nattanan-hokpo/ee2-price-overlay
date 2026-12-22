@@ -4,15 +4,18 @@ import cv2
 import stats, tooltip, trade, win
 from names import NameIndex
 from ocr import Ocr
+from panels import Panels
 
 H = 1080
-LOOKS = (.14, .32, .6, 1.2)            # seconds after the mouse came to rest: the game shows the description after a moment
+LOOKS = (0, .2, .5, 1.1)               # seconds after the waiting time (at least FIRST): the game shows the description after a moment
+FIRST = .14
+WOBBLE = 26                            # half a slot: this far the mouse may move while it waits
 
 
 class Hover(threading.Thread):
     def __init__(self, worker, tell, cfg, log):
-        """worker: worker.Worker (camera, names, prices). tell(event): None = the description is gone, else what panel.Panel.open takes."""
-        super().__init__(daemon=True); self.wk, self.tell, self.cfg, self.log = worker, tell, cfg, log; self.reader = None; self.known = {}; self.count = 0          # known: what has been read, by the lengths of the lines
+        """worker: worker.Worker (camera, names, prices). tell(event): None = the description is gone, 'click' or 'shop' = a click in the game ('shop': while a panel other than the stash is open), else what panel.Panel.open takes."""
+        super().__init__(daemon=True); self.wk, self.tell, self.cfg, self.log = worker, tell, cfg, log; self.reader = None; self.panels = Panels(); self.known = {}; self.count = 0          # known: what has been read, by the lengths of the lines
         self.rest = self.pos = None; self.seen = 0; self.shown = None; self.inside = lambda: False
 
     def _ready(self):
@@ -43,10 +46,14 @@ class Hover(threading.Thread):
         if self.shown: self.shown = None; self.tell(None)
 
     def step(self, w, now):
-        cur = win.cursor()
+        cur = win.cursor(); click = win.clicked()
         if self.inside(): self.pos = cur; self.rest = now; self.seen = len(LOOKS); self._gone(); return          # the mouse is on our own card
-        if self.pos is None or abs(cur[0] - self.pos[0]) + abs(cur[1] - self.pos[1]) > 5: self.pos, self.rest, self.seen = cur, now, 0
-        elif self.seen < len(LOOKS) and now - self.rest >= LOOKS[self.seen]:
+        if click:                                                              # the player does something with the item: out of the way, and wait again
+            self.pos, self.rest, self.seen = cur, now, 0
+            self.shown = None; self.tell('shop' if getattr(self.wk, 'title_ok', None) is False else 'click')
+            return
+        if self.pos is None or max(abs(cur[0] - self.pos[0]), abs(cur[1] - self.pos[1])) > (4 if self.seen else WOBBLE): self.pos, self.rest, self.seen = cur, now, 0
+        elif self.seen < len(LOOKS) and now - self.rest >= max(FIRST, self.cfg.get('check_delay', 0)) + LOOKS[self.seen]:
             self.seen += 1
             if self.look(w, cur): self.seen = len(LOOKS)
             return
@@ -67,7 +74,7 @@ class Hover(threading.Thread):
         raw = self._picture(w, r)
         if raw is None: return False
         s = r[3] / H; img = raw if r[3] == H else cv2.resize(raw, (round(r[2] / s), H), interpolation=cv2.INTER_AREA if s > 1 else cv2.INTER_CUBIC); t = tooltip.find(img); c = ((cur[0] - r[0]) / s, (cur[1] - r[1]) / s)
-        if t is None: self._gone(); return False
+        if t is None or self.panels.dialog(img, t['rect']): self._gone(); return False
         x, y, tw, th = t['rect']
         if max(x - c[0], c[0] - x - tw, y - c[1], c[1] - y - th, 0) > 230: self._gone(); return False                     # the header of some other window
         k = tooltip.print_of(t); pic = tooltip.look_of(img, t); d = next((q for q in self.known.get(k, ()) if tooltip.same(q['pic'], pic)), None)
@@ -83,7 +90,7 @@ class Hover(threading.Thread):
         if not wanted: self._gone(); return self._keep(k, d)
         self.shown = [key, box, time.monotonic(), r, raw[box[1]:box[3], box[0]:box[2]].copy()]
         ev = dict(key=key, tip=t['rect'], cur=c, view=(tuple(r), s), keep=((W - 628, 588, 622, 268),) if c[0] > W - 660 else ((14, 130, 640, 640),) if c[0] < 660 else ()); more = d['item']['rarity'] in ('unique', 'rare', 'magic') and bool(trade.CATEGORY.get(d['item']['cls']))
-        self.tell(dict(ev, item=d['item'], search=d['search'], info=d['info'], count=d.get('count', 1), expect=more))
+        if d['full'] or self.cfg.get('check_delay', 0) < 1: self.tell(dict(ev, item=d['item'], search=d['search'], info=d['info'], count=d.get('count', 1), expect=more))          # the name first, when it is to be quick
         if not d['full']:
             t0 = time.perf_counter(); it = self.reader.body(img, t, d['item']); it['bases'] = self.table['uniques'].get(it['name'], []); d['full'] = True; d['count'] = int(it['props'].get('stack', 1)) or 1
             make = lambda it=it, i=d['info']: trade.plan(it, self.stats, i)

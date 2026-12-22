@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QLabel, Q
 from hover import Hover
 from overlay import Overlay, Tags
 from panel import Panel
-from paths import APP, FROZEN, LOGS, ROOT
+from paths import APP, DATA, FROZEN, LOGS, ROOT
 from text import t as T
 from trade import Market
 from version import REPO, VERSION
@@ -20,8 +20,8 @@ NAME = 'EE2 Price Overlay'
 CFG = os.path.join(ROOT, 'config.json')
 DEFAULTS = dict(league='auto', language='auto', ee2_dir='auto', unit='div', show_ground=True, show_stash=True, show_inventory=True, show_session=True,
                 show_graph=True, hide_below_ex=0, refresh_minutes=15, slow=1.0, hotkey='Ctrl+Shift+E', check_updates=True,
-                show_check=True, check_auto=True, trade_status='securable')
-LIMITS = dict(refresh_minutes=(5, 1440), slow=(.5, 10), hide_below_ex=(0, 1e9))
+                show_check=True, check_auto=True, check_delay=3, trade_status='securable')
+LIMITS = dict(refresh_minutes=(5, 1440), check_delay=(0, 30), slow=(.5, 10), hide_below_ex=(0, 1e9))
 
 
 def log(msg):
@@ -212,8 +212,8 @@ def main():
     bus.state.connect(lambda s: (ov.update_state(s, wk.prices.rates if wk.prices else {}), tags.wake(s)))
     tray = QSystemTrayIcon(QIcon(os.path.join(APP, 'overlay.ico'))); menu = Menu(); found = ['']
     ov.probe, ov.nudge = wk.over_item, wk.nudge.set
-    market = Market(lambda: wk.prices.league, bus.trade.emit, log); card = Panel(ov, market, lambda: wk.prices, run); eye = Hover(wk, bus.hover.emit, run, log)
-    bus.hover.connect(lambda d: card.open(d) if d else card.leave()); bus.trade.connect(card.answer); eye.inside = lambda: card.isVisible() and card.near == 0; ov.hold = card.isVisible
+    market = Market(lambda: wk.prices.league, bus.trade.emit, log, os.path.join(DATA, 'trade_wait.json')); card = Panel(ov, market, lambda: wk.prices, run); eye = Hover(wk, bus.hover.emit, run, log)
+    bus.hover.connect(lambda d: card.open(d) if isinstance(d, dict) else card.clicked(d == 'shop') if d else card.leave()); bus.trade.connect(card.answer); eye.inside = lambda: card.isVisible() and card.near == 0; ov.hold = card.isVisible
 
     def toggle(): wk.enabled = not wk.enabled; act_on.setChecked(wk.enabled); wk.nudge.set()
 
@@ -235,6 +235,7 @@ def main():
     menu.addSeparator()
     cm = choice(T('check'), 'trade_status', (('securable', T('securable')), ('available', T('available')), ('any', T('offline')))); cm.insertSeparator(cm.actions()[0])
     a = QAction(T('check_auto'), cm, checkable=True, checked=cfg['check_auto']); a.triggered.connect(lambda c: setv('check_auto', c)); cm.insertAction(cm.actions()[0], a)
+    choice(T('check_delay'), 'check_delay', [(0, T('at_once'))] + [(n, T('sec', n)) for n in (1, 2, 3, 4, 5)])
     choice(T('unit'), 'unit', (('div', T('unit_div')), ('chaos', 'Chaos Orb'), ('ex', 'Exalted Orb'), ('auto', T('unit_auto'))))
     choice(T('hide_below'), 'hide_below_ex', ((0, T('hide_none')), (1, '1 ex'), (5, '5 ex'), (20, '20 ex'), (100, '100 ex')))
     choice(T('speed'), 'slow', ((1.0, T('normal')), (2.0, T('slow'))))

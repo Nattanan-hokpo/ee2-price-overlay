@@ -15,7 +15,7 @@ EE2 Price Overlay
   คลิกขวาที่ไอคอน       ตั้งค่าทุกอย่าง เมนูเปิดค้างไว้ให้เลือกหลายอย่างได้ คลิกที่อื่นเพื่อปิด
 
 แสดงอะไรบ้าง
-  - ชี้เมาส์ค้างบนไอเทม การ์ดเช็กราคาขึ้นเอง ไม่ต้องกดปุ่ม (ดูหัวข้อถัดไป)
+  - ชี้เมาส์ค้างบนไอเทม 3 วินาที การ์ดเช็กราคาขึ้นเอง ไม่ต้องกดปุ่ม (ดูหัวข้อถัดไป)
   - ราคาข้างป้ายของที่ตกบนพื้น
   - ราคาในแต่ละช่องของคลังและกระเป๋า
   - มูลค่าคลังทั้งหมด แยกตามแท็บ กองที่แพงที่สุด และราคาที่ขึ้นลงใน 7 วัน
@@ -25,16 +25,18 @@ EE2 Price Overlay
   - ส่งออกรายการของทั้งหมดเป็นไฟล์ CSV เปิดใน Excel ได้
 
 เช็กราคาตอนชี้ไอเทม
-  ชี้ unique, rare หรือ magic แล้วโปรแกรมจะอ่านค่าบนไอเทม และค้นของที่ใกล้เคียงในเว็บเทรดทางการให้
+  ชี้ unique, rare หรือ magic ค้างไว้ 3 วินาที (เปลี่ยนได้ในเมนู ตั้งแต่ขึ้นทันทีถึง 5 วินาที) แล้วโปรแกรมจะอ่านค่าบนไอเทม และค้นของที่ใกล้เคียงในเว็บเทรดทางการให้
   ของที่มีราคากลางอย่าง currency จะขึ้นราคาจาก poe.ninja ทั้งต่อชิ้นและทั้งกอง
   - คลิกที่บรรทัด = เปิดหรือปิดเงื่อนไขนั้น
   - ปุ่ม - + หรือล้อเมาส์ = ปรับค่าที่ต้องการ คลิกที่ตัวเลข = เท่าของชิ้นนี้พอดี หรือค่าใดก็ได้
   - "ต้องตรงอย่างน้อย" = ไม่ต้องตรงทุกข้อก็ได้ ถ้าหาไม่เจอโปรแกรมจะลดข้อให้เองในการค้นครั้งแรก
   - ขีดใต้ตัวเลขของ unique บอกว่าค่านี้ดีแค่ไหนเมื่อเทียบกับที่เป็นไปได้
-  - "ปักหมุด" ให้การ์ดค้างไว้ คลิกขวาบนการ์ดเพื่อปิด
+  - คลิกในเกมเมื่อไร การ์ดจะหลบให้ทันที และไม่ขึ้นตอนเปิดหน้าต่างขายให้ NPC หรือหน้าต่างตั้งราคาขาย
+  - "ปักหมุด" ให้การ์ดค้างไว้แม้คลิกในเกม เช่นอยากดูราคาระหว่างตั้งขาย คลิกขวาบนการ์ดเพื่อปิด
   ราคาที่ขึ้นเป็นค่ากลางของรายการที่ถูกที่สุด 10 ผู้ขาย เป็นราคาตั้งขาย ไม่ใช่ราคาที่ขายได้จริง
-  เว็บเทรดจำกัดจำนวนครั้งที่ค้นได้ (ราว 30 ครั้งต่อ 30 นาที) ถ้าใกล้เต็ม การ์ดจะบอกว่าต้องรอกี่วินาที
-  อยากประหยัดโควตา ปิด "ค้นตลาดเองทันทีที่ชี้" ในเมนู แล้วกดปุ่มค้นบนการ์ดเฉพาะชิ้นที่อยากรู้
+  เว็บเทรดจำกัดจำนวนครั้งที่ค้นได้ (ราว 30 ครั้งต่อ 5 นาที นับรวมกับ Exiled Exchange 2 ถ้าเกินจะถูกพักหลายนาที)
+  โปรแกรมจึงเว้นจังหวะให้เอง และการ์ดจะบอกว่าต้องรออีกนานเท่าไร
+  อยากประหยัดโควตา ปิด "ค้นตลาดให้เองตอนชี้" ในเมนู แล้วกดปุ่มค้นบนการ์ดเฉพาะชิ้นที่อยากรู้
 
 ราคาอัปเดตเอง
   ตราบใดที่โปรแกรมเปิดอยู่ จะดึงราคาใหม่จาก poe.ninja เองทุก 15 นาที แม้ไม่ได้เปิดเกม
@@ -52,7 +54,7 @@ EE2 Price Overlay
     โดยไม่แก้ไฟล์ของ EE2 เลย EE2 อัปเดตแล้วโปรแกรมนี้จึงไม่หาย
 
 โปรแกรมทำอะไรกับเกม
-  ดูเฉพาะภาพบนหน้าจอเกม ไม่อ่านหน่วยความจำ ไม่แก้ไฟล์เกม และไม่กดปุ่มหรือคลิกแทนผู้เล่น
+  ดูเฉพาะภาพบนหน้าจอเกม ตำแหน่งเมาส์ และเมาส์ถูกคลิกหรือไม่ ไม่อ่านหน่วยความจำ ไม่แก้ไฟล์เกม และไม่กดปุ่มหรือคลิกแทนผู้เล่น
   ข้อมูลคลังเก็บไว้ในเครื่องนี้เท่านั้น โปรแกรมติดต่อเพียง poe.ninja (ราคา) เว็บเทรดทางการ
   (www.pathofexile.com ส่งเฉพาะเงื่อนไขที่ค้น ไม่ใช้บัญชีของคุณ) เว็บรูปของเกม (web.poecdn.com) และ GitHub (ดูว่ามีรุ่นใหม่ไหม ปิดได้ที่ check_updates ใน config.json)
   เป็นงานของแฟนเกม ไม่เกี่ยวข้องกับ Grinding Gear Games
@@ -77,17 +79,20 @@ Start
   Right-click the icon       all settings (the menu stays open while you change them), and Quit
 
 Price check
-  Rest the mouse on an item: a card with its price appears, no key needed. For uniques, rares and magic items the program
+  Rest the mouse on an item for 3 seconds (0 to 5 in the menu): a card with its price appears, no key needed. For uniques, rares and magic items the program
   reads the stats from the picture and searches the official trade site for similar ones. Currency and the like show the
   poe.ninja price, each and for the whole stack.
   - Click a line to switch that condition on or off.
   - "-", "+" or the mouse wheel change the value; a click on the number means exactly this roll, or any.
   - "At least" lets some conditions fail. The first search lowers it by itself when nothing is found.
   - The bar under a unique's stat shows how good the roll is.
-  - "Pin" keeps the card open, a right-click on the card closes it.
+  - The card goes away as soon as you click in the game, and stays away while you sell to an NPC or
+    the window for the price of a sale is open.
+  - "Pin" keeps the card open even then, a right-click on the card closes it.
   The price is the middle of the ten cheapest sellers: asking prices, not sales. The trade site allows only so many
-  searches (about 30 in 30 minutes); the card says how long to wait when they are used up. To save them, switch off
-  "search as soon as I point at an item" in the menu and press the search button on the card.
+  searches (about 30 in 5 minutes, together with Exiled Exchange 2; more than that and it stops you for minutes), so the
+  program paces itself and the card says how long to wait. To save them, switch off
+  "Search the market by itself" in the menu and press the search button on the card.
 
 Prices update by themselves
   While the program is open it gets new prices from poe.ninja every 15 minutes, with or without the game (10, 30 or
@@ -102,7 +107,7 @@ Good to know
   - Exiled Exchange 2 is optional. When it is installed, item names and the league are read from it; its files are never changed.
 
 What it does with the game
-  It only looks at the picture of the game window. It does not read the game's memory, change its files, or press keys
+  It only looks at the picture of the game window, where the mouse is, and whether it is clicked. It does not read the game's memory, change its files, or press keys
   or click for you. What it learns about your stash stays on this PC. It contacts poe.ninja (prices), the official
   trade site (www.pathofexile.com, only the conditions searched for, without your account), web.poecdn.com (item pictures) and GitHub (new version; turn off with check_updates in config.json).
   Fan project, not affiliated with Grinding Gear Games.

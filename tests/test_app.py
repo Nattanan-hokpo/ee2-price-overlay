@@ -355,6 +355,15 @@ class TooltipTest(unittest.TestCase):
         o.say = [['Candlemakr', 'Sombre Gloves'], ['Gloves', '+38% to Fire Resistance', '12% increased Fire Damage']]; it = r.title(im, f); self.assertEqual((it['name'], it['base'], it['cls'], it['rarity']), ('Candlemaker', 'Sombre Gloves', 'Gloves', 'unique'))
         r.body(im, f, it); self.assertEqual([(m['kind'], m['values']) for m in it['mods']], [('explicit', [38.]), ('explicit', [12.])]); self.assertFalse(it['corrupted']); o.say = [['zzzz', 'qqqq']]; self.assertIsNone(r.title(im, f))
 
+    def test_price_window(self):
+        """The window that asks for the price of a sale has a red cross in the middle of the screen; those of the panels are no such window."""
+        import panels; P = panels.Panels(); im = self.scene(); self.assertFalse(P.dialog(im)); c = next(p for x, _, p in P.lm['stash'] if x == 612); im[52:82, 612:646] = c[..., None]; im[52:82, 1869:1903] = c[..., None]; self.assertFalse(P.dialog(im))
+        im[390:420, 1175:1209] = c[..., None]; self.assertTrue(P.dialog(im))
+        im = np.zeros((1080, 1920, 3), np.uint8)
+        for k, L in P.lm.items():
+            for x, y, p in L: x += 0 if k.startswith('stash') else 1920; im[y:y + p.shape[0], x:x + p.shape[1]] = p[..., None]
+        self.assertFalse(P.dialog(im)); self.assertTrue(P.dialog(im // 2)); im[:600, 1250:] //= 3; self.assertFalse(P.dialog(im, (1250, 0, 670, 600)))                  # all is darker; only what the description covers is darker
+
     def test_same_item(self):
         """Two of the same unique with lines of equal length are two items; one item is one, whatever is behind it."""
         L = lambda n: (('Gloves', self.GREY), None, (f'+{n}% to Fire Resistance', self.BLUE), ('12% more', self.BLUE), None, ('story', (28, 93, 172))); a, b, c = self.scene(lines=L(36)), self.scene(lines=L(38)), self.scene(lines=L(36))
@@ -405,6 +414,23 @@ class TradeTest(unittest.TestCase):
             self.assertGreater(l.wait(), 9); clock[0] += 11; self.assertEqual(l.wait(), 0); l.heard({'X-Rate-Limit-Ip': '5:10:60,15:60:300', 'X-Rate-Limit-Ip-State': '1:10:0,14:60:0'})          # another program searched too
             self.assertGreater(l.wait(), 45); clock[0] += 61; self.assertEqual(l.wait(), 0); l.heard({'Retry-After': '30'}); self.assertGreater(l.wait(), 30)
 
+    def test_told_to_stop(self):
+        """A refusal is obeyed whatever its headers look like, and over a restart. (urllib gives None for a header that is missing.)"""
+        from email.message import Message; import urllib.error
+        clock = [1000.]; H = lambda **k: [m := Message(), [m.__setitem__(a.replace('_', '-'), b) for a, b in k.items()]][0]
+        with mock.patch.object(time, 'time', lambda: clock[0]):
+            l = trade.Limit([(5, 10, 60)], .2); l.heard(H(), True); self.assertAlmostEqual(l.wait(), 120); clock[0] += 121; self.assertEqual(l.wait(), 0); l.heard(H(Server='x'), True); self.assertAlmostEqual(l.wait(), 240)
+            l = trade.Limit([(5, 10, 60)], .2); l.heard(H(Retry_After='900'), True); self.assertGreater(l.wait(), 899)
+            l = trade.Limit([(5, 10, 60)], .2); l.heard(H(X_Rate_Limit_Rules='Ip,Account', X_Rate_Limit_Account='3:5:60', X_Rate_Limit_Account_State='4:5:60', X_Rate_Limit_Ip='5:10:60', X_Rate_Limit_Ip_State='1:10:0')); self.assertGreater(l.wait(), 60); self.assertEqual(l.rules, [(5, 10, 60)])
+            f = os.path.join(HOME, 'wait.json'); told = []; m = trade.Market(lambda: 'L', lambda k, a: told.append(a), lambda *_: None, f)
+            with mock.patch.object(trade.urllib.request, 'urlopen', side_effect=urllib.error.HTTPError('u', 429, 'x', H(Retry_After='900'), None)): self.assertRaises(urllib.error.HTTPError, m._call, m.search, 'x', {})
+            self.assertGreater(trade.Market(lambda: 'L', None, memo=f).search.wait(), 899)
+
+    def test_pace(self):
+        clock = [1000.]
+        with mock.patch.object(time, 'time', lambda: clock[0]):
+            l = trade.Limit([(30, 300, 1800)], .2, ((1, 1.5), (2, 6))); l.sent(); self.assertAlmostEqual(l.wait(), 1.5); clock[0] += 2; self.assertEqual(l.wait(), 0); l.sent(); self.assertAlmostEqual(l.wait(), 4)
+
     def test_market(self):
         """Asks for less when hardly anything is found, remembers the answer, and a newer question replaces an older one."""
         told, asked = [], []; m = trade.Market(lambda: 'L', lambda k, a: told.append((k, a)), lambda *_: None); s = trade.plan(self.item(), self.i); s['relax'] = True; first = s['need']
@@ -424,7 +450,7 @@ class PanelTest(unittest.TestCase):
         for tip, cur in (((1163, 226, 757, 470), (1717, 749)), ((109, 56, 769, 633), (454, 744)), ((449, 0, 857, 630), (414, 413)), ((658, 0, 658, 372), (1359, 253)), ((1052, 39, 857, 550), (1516, 622)), ((932, 188, 989, 400), (1730, 612))):
             x, y = panel.spot(tip, cur, (panel.WIDE, 500), 1920, 1080); a, b, w, h = tip; self.assertTrue(x + panel.WIDE <= a or x >= a + w or y + 500 <= b or y >= b + h, (tip, x, y)); self.assertFalse(x < cur[0] < x + panel.WIDE and y < cur[1] < y + 500)
             self.assertTrue(0 <= x <= 1920 - panel.WIDE and 0 <= y <= 580)
-        x, y = panel.spot((1130, 573, 440, 122), (1445, 744), (panel.WIDE, 98), 1920, 1080, ((1292, 588, 622, 268),)); self.assertTrue(x + panel.WIDE <= 1292 or y + 98 <= 588 or y >= 856)           # the slots stay free
+        x, y = panel.spot((1130, 573, 440, 122), (1445, 744), (panel.WIDE, 98), 1920, 1080, ((1292, 588, 622, 268),)); self.assertTrue(x + panel.WIDE <= 1292 or y + 98 <= 588 or y >= 856)
 
     def test_card(self):
         """Every part is drawn in both languages; conditions are switched and changed, and the market is asked again."""
@@ -441,7 +467,7 @@ class PanelTest(unittest.TestCase):
             c.answer(1, dict(state='wait', left=9.)); self.assertIn('9', c.busy); c.answer(2, dict(state='busy')); self.assertIn('9', c.busy)                    # the second answer belongs to another item
             c.answer(1, dict(state='done', id='q', league='L', total=12, need=2, rows=[dict(amount=a, cur='exalted', who=str(a), hot=a == 1, time=time.time() - 9999, ilvl=1, mods={}) for a in (1., 4., 5.)])); self.assertEqual((c.busy, c.s['need']), ('', 2))
             row = next(r for r, a in c.hits if a == ('row', 0)); was = c.s['rows'][0]['on']; c.do(('row', 0)); self.assertNotEqual(c.s['rows'][0]['on'], was); low = c.s['rows'][0]['min']; c.do(('step', 0, 1)); self.assertGreater(c.s['rows'][0]['min'], low); self.assertTrue(c.s['rows'][0]['on'] and c.later.isActive())
-            c.do(('need', -1)); c.do(('flag', 0)); c.do(('pin',)); q = QImage(c.width(), c.height(), QImage.Format_ARGB32); q.fill(0); c.render(q); self.assertGreater(np.frombuffer(q.constBits(), np.uint8).reshape(c.height(), c.width(), 4)[..., :3].std(), 5); self.assertEqual([(a, r.getRect(), c.high) for r, a in c.hits if r.left() < 0 or r.right() > panel.WIDE or r.bottom() > c.high], []); c.do(('shut',)); self.assertFalse(c.isVisible())
+            c.do(('need', -1)); c.do(('flag', 0)); c.do(('pin',)); q = QImage(c.width(), c.height(), QImage.Format_ARGB32); q.fill(0); c.render(q); self.assertGreater(np.frombuffer(q.constBits(), np.uint8).reshape(c.height(), c.width(), 4)[..., :3].std(), 5); self.assertEqual([(a, r.getRect(), c.high) for r, a in c.hits if r.left() < 0 or r.right() > panel.WIDE or r.bottom() > c.high], []); c.far = lambda: 50; c.clicked(True); g = c.geometry(); self.assertTrue(c.isVisible() and (g.right() < 700 or g.left() >= 1220 or g.top() >= 700 or g.bottom() < 378), g); c.pin = False; c.far = lambda: 0; c.clicked(); self.assertTrue(c.isVisible()); c.far = lambda: 50; c.clicked(); self.assertFalse(c.isVisible())
 
     def test_hover(self):
         """The card comes when the mouse rests on an item and goes with the description."""
@@ -455,9 +481,12 @@ class PanelTest(unittest.TestCase):
         W.prices = type('P', (), dict(exact={}, by_name={'Candlemaker': dict(value=.1, name='Candlemaker')})); h = hover.Hover(W, ev.append, dict(language='en', ee2_dir=''), lambda *_: None); h.reader, h.stats, h.table = R(), TradeTest.i if hasattr(TradeTest, 'i') else stats.StatIndex(json.loads(gzip.open(stats.BASE, 'rt', encoding='utf-8').read()), 'en'), dict(uniques={})
         def run(sec):
             for _ in range(int(sec / .05)): clock[0] += .05; h.step(1, clock[0])
-        with mock.patch.object(hover.win, 'cursor', lambda: cur[0]), mock.patch.object(hover.win, 'rect', lambda w: (0, 0, 1920, 1080)), mock.patch.object(hover.time, 'monotonic', lambda: clock[0]):
+        press = [False]
+        with mock.patch.object(hover.win, 'clicked', lambda: press[0]), mock.patch.object(hover.win, 'cursor', lambda: cur[0]), mock.patch.object(hover.win, 'rect', lambda w: (0, 0, 1920, 1080)), mock.patch.object(hover.time, 'monotonic', lambda: clock[0]):
             run(1); self.assertEqual([bool(e and e['search']) for e in ev], [False, True]); self.assertEqual(ev[1]['info']['value'], .1); run(1); self.assertEqual(len(ev), 2); pic[0] = np.zeros_like(pic[0]); run(.5); self.assertIsNone(ev[-1])
-            pic[0] = TooltipTest().scene(); cur[0] = (1800, 1000); run(1); self.assertEqual(len(ev), 3)                                       # a header far away from the mouse is no description of an item under it
+            pic[0] = TooltipTest().scene(); cur[0] = (1800, 1000); run(1); self.assertEqual(len(ev), 3); h.cfg['check_delay'] = 3; cur[0] = (900, 560); run(2.5); cur[0] = (912, 550); run(.4); self.assertEqual(len(ev), 3); run(.3); self.assertTrue(ev[-1]['search']); self.assertEqual(len(ev), 4)          # waits; a small movement does not start it again
+            press[0] = True; h.step(1, clock[0]); press[0] = False; self.assertEqual(ev[-1], 'click'); run(2.8); self.assertEqual(len(ev), 5); run(.5); self.assertEqual(len(ev), 6)          # a click: gone at once, and the time starts again
+            pic[0] = np.zeros_like(pic[0]); run(.5); pic[0] = TooltipTest().scene(); cur[0] = (1800, 1000); run(4); self.assertEqual(len(ev), 7)                                       # a header far away from the mouse is no description of an item under it
 
 
 class DrawTest(unittest.TestCase):

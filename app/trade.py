@@ -105,7 +105,9 @@ def able(s): return sum(r['on'] and not r.get('dead') and not r.get('prop') for 
 # ---- asking the site ---------------------------------------------------------------------------------------------
 class Limit:
     """Keeps the number of requests below what the site allows. Everything it reports beyond our own requests counts as well."""
-    def __init__(self, rules, spare): self.rules, self.spare, self.own, self.other, self.until, self.lock = rules, spare, collections.deque(maxlen=2000), collections.defaultdict(lambda: collections.deque(maxlen=1000)), 0., threading.Lock()
+    def __init__(self, rules, spare, pace=()):
+        """pace: (most, seconds) of our own, for the site also stops an address that asks many times in a row, without saying how many are too many."""
+        self.pace = pace; self.rules, self.spare, self.own, self.other, self.until, self.refused, self.lock = rules, spare, collections.deque(maxlen=2000), collections.defaultdict(lambda: collections.deque(maxlen=1000)), 0., 0, threading.Lock()
 
     def wait(self):
         """Seconds until the next request may be sent."""
@@ -114,31 +116,39 @@ class Limit:
             for most, per, _ in self.rules:
                 room = max(1, most - max(1, int(most * self.spare))); q = [t for t in sorted([*self.own, *self.other[per]]) if now - t < per]
                 if len(q) >= room: w = max(w, q[len(q) - room] + per - now + .3)
+            for most, per in self.pace:
+                if len(self.own) >= most: w = max(w, self.own[-most] + per - now)
         return max(0., w)
 
     def sent(self):
         with self.lock: self.own.append(time.time())
 
-    def heard(self, h):
-        """h: headers of an answer."""
-        now = time.time()
-        try:
-            rules, state = ([tuple(int(x) for x in p.split(':')) for p in h[k].split(',')] for k in ('X-Rate-Limit-Ip', 'X-Rate-Limit-Ip-State'))
+    def heard(self, h, refused=False):
+        """h: headers of an answer. refused: the site said "too many" (429)."""
+        now = time.time(); get = lambda k: h.get(k) or ''
+        for who in [x.strip() for x in get('X-Rate-Limit-Rules').split(',') if x.strip()] or ['Ip']:
+            try: rules, state = ([tuple(int(x) for x in p.split(':')) for p in get(k).split(',')] for k in (f'X-Rate-Limit-{who}', f'X-Rate-Limit-{who}-State'))
+            except ValueError: continue                                              # not in this answer
             with self.lock:
-                self.rules = rules
+                if who.lower() == 'ip': self.rules = rules
                 for (_, per, _), (n, _, ban) in zip(rules, state):
                     more = n - sum(now - t < per for t in [*self.own, *self.other[per]]); self.other[per].extend([now] * max(0, more))
                     if ban: self.until = max(self.until, now + ban + 1)
-        except (KeyError, ValueError, TypeError): pass
-        if h.get('Retry-After', '').isdigit(): self.until = max(self.until, now + int(h['Retry-After']) + 1)
+        if get('Retry-After').strip().isdigit(): self.until = max(self.until, now + int(get('Retry-After')) + 1)
+        if not refused: self.refused = 0; return
+        if self.until < now + 5: self.until = now + min(1800, 120 * 2 ** self.refused)          # it does not say for how long: two minutes, then twice as long each time
+        self.refused += 1
 
 
 class Market(threading.Thread):
     """Answers one question at a time; a newer one replaces one that is still waiting."""
-    def __init__(self, league, tell, log=print):
-        """league: () -> name. tell(key, answer): called for every step. answer: dict(state='wait' | 'busy' | 'done' | 'error', ...)"""
+    def __init__(self, league, tell, log=print, memo=None):
+        """league: () -> name. tell(key, answer): called for every step. answer: dict(state='wait' | 'busy' | 'done' | 'error', ...)
+        memo: file that keeps a ban over a restart."""
         super().__init__(daemon=True); self.league, self.tell, self.log = league, tell, log; self.job, self.go, self.stop = None, threading.Event(), threading.Event(); self.known = {}
-        self.search, self.fetch = Limit([(5, 10, 60), (15, 60, 300), (30, 300, 1800), (600, 21600, 3600)], .2), Limit([(12, 4, 10), (16, 12, 300), (50, 300, 300), (1000, 21600, 1800)], .2)
+        self.search, self.fetch = Limit([(5, 10, 60), (15, 60, 300), (30, 300, 1800), (600, 21600, 3600)], .34, ((1, 1.5), (2, 6), (8, 60))), Limit([(12, 4, 10), (16, 12, 300), (50, 300, 300), (1000, 21600, 1800)], .2); self.memo = memo
+        try: self.search.until, self.fetch.until = (float(x) for x in json.load(open(memo)))
+        except (OSError, TypeError, ValueError): pass
 
     def ask(self, key, s, status='securable', force=False): self.job = (key, copy.deepcopy(s), status, force); self.go.set()
 
@@ -155,8 +165,11 @@ class Market(threading.Thread):
         try:
             with urllib.request.urlopen(q, timeout=20) as r: lim.heard(r.headers); return json.loads(r.read())
         except urllib.error.HTTPError as e:
-            lim.heard(e.headers)
-            if e.code == 429: lim.until = max(lim.until, time.time() + 60)
+            lim.heard(e.headers, e.code in (403, 429))
+            if e.code in (403, 429):
+                self.log('trade site: stop until ' + time.strftime('%X', time.localtime(lim.until)) + ' ' + ' '.join(f'{k}={v}' for k, v in e.headers.items() if k.lower().startswith(('x-rate', 'retry', 'server'))))
+                try: json.dump([self.search.until, self.fetch.until], open(self.memo, 'w'))
+                except (OSError, TypeError): pass
             try: msg = json.loads(e.read())['error']['message']
             except Exception: msg = ''
             e.why = msg; raise
@@ -175,14 +188,14 @@ class Market(threading.Thread):
             if not job: continue
             try: self._do(job)
             except urllib.error.HTTPError as e:
-                self.log(f'trade site: {e.code} {getattr(e, "why", "")}'); self.tell(job[0], dict(state='limit' if e.code == 429 else 'error', text=f'{e.code} {getattr(e, "why", "")}'.strip(), left=self.search.wait()))
+                self.log(f'trade site: {e.code} {getattr(e, "why", "")}'); self.tell(job[0], dict(state='limit' if e.code in (403, 429) else 'error', text=f'{e.code} {getattr(e, "why", "")}'.strip(), left=max(self.search.wait(), self.fetch.wait())))
             except Exception as e: self.log('trade site: ' + repr(e)); self.tell(job[0], dict(state='error', text=''))
             if self.job is job: self.job = None
             else: self.go.set()
 
     def _do(self, job):
         key, s, status, force = job; first = s['need']
-        for turn in range(3):
+        for turn in range(2):
             i = self._id(s, status); a = self.known.get(i)
             if not a or force or time.time() - a['time'] > 900:
                 if not self._patient(self.search, job): return
@@ -193,7 +206,7 @@ class Market(threading.Thread):
                 if len(self.known) > 300: self.known.clear()
                 self.known[i] = a
             if a['total'] > 2 or not s.get('relax') or s['need'] <= 0: break
-            n = min(s['need'], able(s)); s['need'] = 0 if turn else max(0, n - max(1, n // 3))                    # hardly anything like it: ask for less, then for the bare item
+            n = min(s['need'], able(s)); s['need'] = max(0, n - max(1, n // 2))                    # hardly anything like it: ask once more, for less
         self.tell(key, dict(a, need=s['need'], first=first))
 
 
