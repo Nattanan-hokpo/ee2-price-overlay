@@ -13,6 +13,9 @@
 2. ตัวติดตั้งไม่ได้เซ็นชื่อผู้เผยแพร่ Windows อาจขึ้น "Windows protected your PC" เทียบค่า SHA-256 กับ `SHA256.txt` ในหน้าเดียวกันได้ก่อนเปิด
 3. ไม่อยากติดตั้ง ใช้ไฟล์ `Portable` (.zip) แตกไฟล์แล้วเปิด `EE2 Price Overlay.exe`
 
+> **ถ้าขึ้น Access is denied:** เครื่องที่เปิดกฎ "Use advanced protection against ransomware" ของ Microsoft Defender จะบล็อกโปรแกรม เพราะเป็นไฟล์ใหม่ที่ไม่มีลายเซ็น Windows ทั่วไปไม่ได้เปิดกฎนี้ไว้ อย่าปิดระบบป้องกันเพื่อใช้โปรแกรมนี้
+> <br>**If it says "Access is denied":** PCs with the Microsoft Defender rule "Use advanced protection against ransomware" (off by default) block this new, unsigned program. Please do not switch protection off for it.
+
 The installer is not code-signed, so Windows may warn about an unknown publisher; compare it with `SHA256.txt` first. Windows 10 (1809) or later, 64-bit.
 
 วิธีใช้และข้อจำกัดทั้งหมดอยู่ใน [README.txt](README.txt) / Usage and limits: [README.txt](README.txt)
