@@ -6,10 +6,13 @@ EE2 Price Overlay
   1. เปิด "EE2 Price Overlay" จากเดสก์ท็อปหรือ Start จะมีไอคอน Divine Orb ข้างนาฬิกา
      ครั้งแรกใช้เวลาสักครู่เพื่อโหลดราคาและรูปไอเทม (ราว 13 MB)
   2. ตั้งเกมเป็น Windowed Fullscreen หรือ Windowed (แบบ Fullscreen จะมองไม่เห็นป้ายราคา)
-  3. เปิดคลังหรือกระเป๋าในเกม ราคาจะขึ้นเอง ไม่ต้องกดอะไร
+  3. เปิดคลังในเกม แล้วคลิกดูทีละแท็บ ราคาจะขึ้นเองบนของแต่ละชิ้น
+     แท็บที่เคยเปิดดูแล้วจะรวมอยู่ในมูลค่าคลัง ส่วนกระเป๋าเปิดแล้วเห็นราคาได้เลย
+
+  ถ้าราคาไม่ขึ้น ให้คลิกขวาที่ไอคอน Divine Orb แล้วเลือก "วิธีใช้" จะบอกว่าตอนนี้ติดอะไรอยู่
 
   Ctrl+Shift+E         ซ่อนหรือแสดงระหว่างเล่น
-  คลิกขวาที่ไอคอน       ตั้งค่าทุกอย่าง และออกจากโปรแกรม
+  คลิกขวาที่ไอคอน       ตั้งค่าทุกอย่าง เมนูเปิดค้างไว้ให้เลือกหลายอย่างได้ คลิกที่อื่นเพื่อปิด
 
 แสดงอะไรบ้าง
   - ราคาข้างป้ายของที่ตกบนพื้น
@@ -17,6 +20,7 @@ EE2 Price Overlay
   - มูลค่าคลังทั้งหมด แยกตามแท็บ กองที่แพงที่สุด และราคาที่ขึ้นลงใน 7 วัน
   - กราฟมูลค่าคลังย้อนหลัง กำไรวันนี้ และกำไรรอบนี้
   - มูลค่ากระเป๋า
+  - เวลาส่องไอเทม การ์ดมูลค่าจะหลบให้เอง
   - ส่งออกรายการของทั้งหมดเป็นไฟล์ CSV เปิดใน Excel ได้
 
 ราคาอัปเดตเอง
@@ -51,10 +55,13 @@ Start
   1. Start "EE2 Price Overlay". A Divine Orb icon appears next to the clock. The first start takes a moment:
      prices and item pictures are downloaded (about 13 MB).
   2. Set the game to Windowed Fullscreen or Windowed (nothing can be drawn over exclusive Fullscreen).
-  3. Open your stash or inventory in the game. Prices appear by themselves.
+  3. Open your stash in the game and click through its tabs once. Prices appear on the items by themselves, and every
+     tab you have opened counts towards the total. The inventory is read whenever it is open.
+
+  No prices? Right-click the Divine Orb icon and choose "How to use": it says what is missing right now.
 
   Ctrl+Shift+E               hide or show while playing
-  Right-click the icon       all settings, and Quit
+  Right-click the icon       all settings (the menu stays open while you change them), and Quit
 
 Prices update by themselves
   While the program is open it gets new prices from poe.ninja every 15 minutes, with or without the game (10, 30 or
@@ -62,6 +69,7 @@ Prices update by themselves
 
 Good to know
   - "~" marks an estimate: uniques and tablets are counted as their cheapest version.
+  - The value cards step aside while you look at an item.
   - Rares, waystones and anything not on poe.ninja have no price.
   - The total covers the tabs you have opened. Scroll through a gem tab once. Quad tabs and the guild stash are not read.
   - Works with the Thai and the English game. Tried in the real game only in Thai at 1920x1080.

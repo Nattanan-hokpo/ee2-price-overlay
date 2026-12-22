@@ -150,6 +150,64 @@ class MainTest(unittest.TestCase):
         for t, r in (('คลังเก็บของ', True), ('คลังเก็บของกิลด์', False), ('Stash', True), ('Guild Stash', False), ('ค้าขาย', False)): self.assertEqual(sim(t, worker.STASH_TITLES) > .7 and sim(t, worker.STASH_TITLES) > sim(t, worker.OTHER_TITLES), r, t)
 
 
+class MenuTest(unittest.TestCase):
+    def setUp(self):
+        from PySide6.QtWidgets import QApplication; self.app = QApplication.instance() or QApplication([]); self.m = main.Menu(); self.addCleanup(self.m.close); self.log = []
+
+    def click(self, m, a):
+        from PySide6.QtCore import Qt; from PySide6.QtTest import QTest
+        QTest.mouseMove(m, m.actionGeometry(a).center()); QTest.mouseClick(m, Qt.LeftButton, Qt.NoModifier, m.actionGeometry(a).center()); self.app.processEvents()
+
+    def test_options_keep_the_menu_open(self):
+        from PySide6.QtCore import Qt; from PySide6.QtGui import QAction, QActionGroup; from PySide6.QtTest import QTest
+        m = self.m; box = [QAction(n, m, checkable=True) for n in 'ab']; m.addActions(box)
+        for a in box: a.triggered.connect(lambda c, a=a: self.log.append((a.text(), c)))
+        s = m.sub('unit'); g = QActionGroup(s); radio = [QAction(n, g, checkable=True) for n in 'xy']; s.addActions(radio); radio[0].setChecked(True)
+        again = m.addAction('again'); again.setProperty('stay', True); again.triggered.connect(lambda: self.log.append('again')); end = m.addAction('quit'); end.triggered.connect(lambda: self.log.append('quit'))
+        from PySide6.QtCore import QPoint
+        m.popup(QPoint(0, 0)); self.app.processEvents(); self.assertTrue(m.isVisible())
+        for a in (box[0], box[1], box[0], again): self.click(m, a); self.assertTrue(m.isVisible())
+        self.assertEqual(self.log, [('a', True), ('b', True), ('a', False), 'again']); m.setActiveAction(box[1]); QTest.keyClick(m, Qt.Key_Return); self.assertTrue(m.isVisible()); self.assertEqual(self.log[-1], ('b', False))
+        m.setActiveAction(s.menuAction()); self.app.processEvents(); s.popup(QPoint(200, 0)); self.click(s, radio[1]); self.assertTrue(s.isVisible() and m.isVisible()); self.assertEqual([a.isChecked() for a in radio], [False, True]); s.hide()
+        self.click(m, end); self.assertFalse(m.isVisible()); self.assertEqual(self.log[-1], 'quit')
+
+    def test_guide_and_obstacles(self):
+        for lang in ('th', 'en'): text.use(lang); g = main.Guide('Ctrl+X'); self.assertIn('Ctrl+X', g.head.text()); g.show(); g.say('hello'); self.assertEqual(g.state.text(), 'hello'); g.close()
+        self.assertEqual([main.obstacle(i) for i in ({}, dict(fullscreen='false', language='th'), dict(fullscreen='true', language='th'), dict(language='ru'))], ['', '', 'bad_fullscreen', 'bad_language'])
+
+
+class HoverTest(unittest.TestCase):
+    """The cards give way to the tooltip of an item."""
+    def worker(self):
+        from scan import Scanner
+        w = worker.Worker(dict(refresh_minutes=15), None, lambda m: None); w.scan = Scanner.__new__(Scanner); w.title_ok = True; w.cur = dict(id=1); im = np.full((1080, 1920, 3), 12, np.uint8)
+        im[128:176, 20:68] = (70, 25, 20); im[592:640, 1274:1322] = (70, 25, 20); w.frame = (im, 2, 2); return w
+
+    def test_where(self):
+        w = self.worker()
+        for x, y, r in ((40, 150, True), (90, 150, False), (300, 600, False), (960, 500, False), (1300, 610, True), (1360, 610, False), (1590, 170, True), (1300, 480, False), (1919, 1079, False)): self.assertEqual(w.over_item((x, y)), r, (x, y))
+        w.frame = w.frame[0], 0, 2; self.assertFalse(w.over_item((40, 150))); w.frame = None; self.assertFalse(w.over_item((40, 150)))
+
+    def test_empty_slot_of_a_special_tab(self):
+        w = self.worker(); im = w.frame[0]; im[126:765, 17:649] = 34; im[300:350, 300:350] = 12; im[320:330, 308:342] = 45; w.caches[1] = dict(sres={(75, 25): None}, items=[])
+        self.assertTrue(w.over_item((325, 325))); self.assertFalse(w.over_item((450, 325))); self.assertTrue(w.over_item((610, 215))); w.caches[1] = dict(occ=np.zeros((12, 12), bool)); self.assertFalse(w.over_item((450, 325)))
+
+    def test_known_items_stay(self):
+        w = self.worker(); im = w.frame[0]; it = [dict(x=20, y=128, w=48, h=48), dict(x=400, y=300, w=48, h=48), dict(x=100, y=300, w=48, h=48)]
+        for i in it: i['ref'] = w._thumb(im, i)
+        im = im.copy(); im[128:176, 20:68] = 200; im[300:348, 400:448] = 90; self.assertEqual(w._still(im, dict(items=it), (40, 150)), [it[0], it[2]])
+
+    def test_cards(self):
+        from PySide6.QtWidgets import QApplication; from PySide6.QtGui import QImage; import win
+        app = QApplication.instance() or QApplication([]); text.use('en'); o = overlay.Overlay(dict(unit='div', hide_below_ex=0, show_session=False, show_graph=False)); over = [False]; n = []; o.probe = lambda c: over[0]; o.nudge = lambda: n.append(1); o.raised = lambda: n.append('front')
+        s = dict(items=[dict(x=20, y=130, w=52, h=52, value=2., approx=False, low=0)], total=5., unpriced=0, top=[], more=(0, 0)); st = dict(rect=(0, 0, 1920, 1080), scale=1., ground=[], stash=dict(s, tabs=[('A', 5., True)], today=0, hist=[], age=0), inv=s)
+        def seen():
+            q = QImage(1920, 1080, QImage.Format_ARGB32); q.fill(0); o.render(q); a = np.frombuffer(q.constBits(), np.uint8).reshape(1080, 1920, 4)[..., 3]; return bool(a[:, 676:976].any()), bool(a[:, 1018:1254].any()), bool(a[:, :650].any())
+        o.update_state(st, dict(exalted=300, chaos=25)); self.assertEqual((seen(), n, o.eye.isActive()), ((True, True, True), ['front'], True))
+        over[0] = True; o.peek(); self.assertEqual((seen(), n), ((False, False, True), ['front', 1])); over[0] = False; o.peek(); self.assertFalse(seen()[0])       # not yet: the mouse may be on its way to the next item
+        time.sleep(.2); o.peek(); self.assertTrue(seen()[0]); o.update_state(None, {}); self.assertFalse(o.eye.isActive() or o.isVisible())
+
+
 class DrawTest(unittest.TestCase):
     def test_numbers(self):
         self.assertEqual([overlay.num(v) for v in (0, .001, .028, .19, 1.04, 9.94, 12.6, 2679)], ['0', '<0.01', '0.028', '0.19', '1', '9.9', '13', '2,679'])

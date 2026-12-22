@@ -1,7 +1,8 @@
 """The click-through picture drawn on top of the game."""
 import os, time
+import win
 import numpy as np, cv2
-from PySide6.QtCore import QRectF, Qt, QPointF
+from PySide6.QtCore import QRectF, Qt, QPointF, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 from paths import DATA
@@ -33,16 +34,35 @@ class Overlay(QWidget):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating); self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setWindowTitle('EE2 Price Overlay'); self.cfg, self.st, self.rates, self.img = cfg, None, {}, {}
+        self.probe, self.nudge, self.raised = None, None, None      # is the mouse on an item? / look at the game now / called after the picture came to the front
+        self.tucked, self.hot = False, 0; self.eye = QTimer(self); self.eye.setInterval(25); self.eye.timeout.connect(self.peek)
+
+    def peek(self):
+        """Put the cards away while the game shows an item's tooltip, faster than the game is read, and bring them back shortly after."""
+        st = self.st
+        if not st or not self.probe: return
+        (cx, cy), (x, y, _, _), s = win.cursor(), st['rect'], st['scale']; now = time.monotonic()
+        if self.probe(((cx - x) / s, (cy - y) / s)): self.hot = now; tuck = True
+        else: tuck = self.tucked and now - self.hot < .15           # between two items the cards would only flicker
+        if tuck != self.tucked:
+            self.tucked = tuck; self.update()
+            if self.nudge: self.nudge()
 
     def update_state(self, st, rates):
         self.rates = rates; empty = st is None or not (st['stash'] or st['inv'] or st['ground'])
         if empty:
-            self.st = None
+            self.st = None; self.tucked = False; self.eye.stop()
             if self.isVisible(): self.hide()
             return
         self.st = st; x, y, w, h = st['rect']
         if (self.x(), self.y(), self.width(), self.height()) != (x, y, w, h): self.setGeometry(x, y, w, h)
-        if not self.isVisible(): self.show()
+        if (st['stash'] or st['inv']) and self.probe:
+            if not self.eye.isActive(): self.eye.start()
+            self.peek()
+        else: self.tucked = False; self.eye.stop()
+        if not self.isVisible():
+            self.show()
+            if self.raised: self.raised()
         self.update()
 
     # ---- helpers -----------------------------------------------------------------------------------------------
@@ -100,6 +120,7 @@ class Overlay(QWidget):
                 mark = i.get('low') or 0; mid = i['x'] + i['w'] / 2
                 if mark == 16: self.pill(p, 0, i['y'] + i['h'] * .81, i['h'] * .225, i['value'], 9.6, i['approx'], mid)          # a tier ends just above: thin tag on the edge below it
                 else: self.pill(p, 0, i['y'] + i['h'] - 15.5 - mark, 14.5, i['value'], 10.5, i['approx'], mid)          # tablets: above the uses left
+        if self.tucked: p.end(); return                                         # the game explains an item: nothing on top of that
         if st['stash'] and (st['stash']['tabs'] or st['stash'].get('quad')): self.stash_card(p, 676, 108, st['stash'])
         if st['inv']: self.inv_card(p, W - 666 - 236, 108, st['inv'])
         if st.get('session') and (st['stash'] or st['inv']): self.session(p, W, *st['session'])

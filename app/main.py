@@ -4,9 +4,9 @@ os.environ['QT_ENABLE_HIGHDPI_SCALING'] = '0'
 os.environ['OPENBLAS_NUM_THREADS'] = '2'             # more threads only fight with the game for the processor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import text, win
-from PySide6.QtCore import QAbstractNativeEventFilter, QObject, QTimer, Signal
+from PySide6.QtCore import QAbstractNativeEventFilter, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon
-from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QLabel, QMenu, QMessageBox, QSystemTrayIcon, QVBoxLayout
 from overlay import Overlay
 from paths import APP, FROZEN, LOGS, ROOT
 from text import t as T
@@ -54,14 +54,22 @@ def ee2_settings():
     except Exception: return {}
 
 
-def game_language():
-    """The language line of the game's own settings file, e.g. 'th'."""
+def game_ini():
+    """The game's own settings file as {key: value} (read only); empty when it is not there."""
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders') as k: docs = os.path.expandvars(winreg.QueryValueEx(k, 'Personal')[0])
-        for line in open(os.path.join(docs, 'My Games', 'Path of Exile 2', 'poe2_production_Config.ini'), encoding='utf-8-sig', errors='ignore'):
-            if line.strip().lower().startswith('language='): return line.split('=', 1)[1].strip().lower()
-    except OSError: pass
-    return ''
+        with open(os.path.join(docs, 'My Games', 'Path of Exile 2', 'poe2_production_Config.ini'), encoding='utf-8-sig', errors='ignore') as f:
+            return {k.strip().lower(): v.strip().lower() for k, s, v in (line.partition('=') for line in f) if s}
+    except OSError: return {}
+
+
+def game_language(): return game_ini().get('language', '')
+
+
+def obstacle(ini):
+    """A setting of the game that keeps the prices from showing -> key of the text that explains it, or ''."""
+    if ini.get('fullscreen') == 'true': return 'bad_fullscreen'
+    return 'bad_language' if ini.get('language', 'en')[:2] not in ('th', 'en') else ''
 
 
 def pick_league():
@@ -134,6 +142,34 @@ def latest_release():
     except Exception: return ''
 
 
+class Menu(QMenu):
+    """A menu that stays open while options are switched on and off; a click outside, Esc or a plain entry closes it."""
+    def stays(self, a): return bool(a and a.isEnabled() and (a.isCheckable() or a.property('stay')))
+
+    def mouseReleaseEvent(self, e):
+        a = self.actionAt(e.position().toPoint())
+        if self.stays(a): a.trigger(); e.accept()
+        else: super().mouseReleaseEvent(e)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space) and self.stays(self.activeAction()): self.activeAction().trigger(); e.accept()
+        else: super().keyPressEvent(e)
+
+    def sub(self, title): m = Menu(title, self); self.addMenu(m); return m
+
+
+class Guide(QDialog):
+    """How to get from the installation to prices on the screen, with the present state. Shown at the first start and from the menu."""
+    def __init__(self, hotkey):
+        super().__init__(None, Qt.WindowStaysOnTopHint | Qt.WindowCloseButtonHint); self.setWindowTitle(f'{NAME} {VERSION}'); v = QVBoxLayout(self); v.setContentsMargins(22, 18, 22, 16); v.setSpacing(14)
+        self.head, self.state = QLabel(T('guide', hotkey)), QLabel(); self.state.setStyleSheet('padding: 9px 11px; background: #23262b; color: #f2e35c;')
+        for x in (self.head, self.state): x.setWordWrap(True); x.setTextFormat(Qt.RichText); x.setMinimumWidth(500); v.addWidget(x)
+        b = QDialogButtonBox(); b.addButton(T('guide_ok'), QDialogButtonBox.AcceptRole); b.accepted.connect(self.accept); v.addWidget(b)
+
+    def say(self, s):
+        if self.isVisible() and self.state.text() != s: self.state.setText(s); self.adjustSize()
+
+
 class Bus(QObject): state, release = Signal(object), Signal(str)
 
 
@@ -162,27 +198,29 @@ class Hotkey(QAbstractNativeEventFilter):
 
 def main():
     app = QApplication(sys.argv); app.setQuitOnLastWindowClosed(False); app.setApplicationName(NAME); app.setWindowIcon(QIcon(os.path.join(APP, 'overlay.ico')))
-    cfg = load_cfg()
+    new = not os.path.exists(CFG); cfg = load_cfg()
     if not win.single_instance():
         text.use(cfg['language'] if cfg['language'] in ('th', 'en') else ee2_settings().get('language') or game_language() or 'auto'); QMessageBox.information(None, NAME, T('already')); return
     run = resolve(cfg); log(f'start {VERSION}: league={run["league"]} language={run["language"]} ee2={"found" if run["ee2_dir"] else "not found"} frozen={FROZEN}')
     bus = Bus(); ov = Overlay(run); wk = Worker(run, bus.state.emit, log); bus.state.connect(lambda s: ov.update_state(s, wk.prices.rates if wk.prices else {}))
-    tray = QSystemTrayIcon(QIcon(os.path.join(APP, 'overlay.ico'))); menu = QMenu(); found = ['']
+    tray = QSystemTrayIcon(QIcon(os.path.join(APP, 'overlay.ico'))); menu = Menu(); found = ['']
+    ov.probe, ov.nudge = wk.over_item, wk.nudge.set
 
-    def toggle(): wk.enabled = not wk.enabled; act_on.setChecked(wk.enabled)
+    def toggle(): wk.enabled = not wk.enabled; act_on.setChecked(wk.enabled); wk.nudge.set()
 
     def setv(k, v):
         cfg[k] = run[k] = v; save_cfg(cfg)
         if k == 'refresh_minutes': wk.wake()
+        wk.nudge.set(); ov.update()                          # the change is seen at once
 
     def choice(title, key, opts, fn=None):
-        sub = menu.addMenu(title); grp = QActionGroup(sub)
+        sub = menu.sub(title); grp = QActionGroup(sub)
         for v, s in opts:
             a = QAction(s, grp, checkable=True, checked=cfg[key] == v); a.triggered.connect(lambda _, v=v: (fn or setv)(key, v)); sub.addAction(a)
         return sub
     head = menu.addAction('...'); head.setEnabled(False)
     get = menu.addAction(''); get.setVisible(False); get.triggered.connect(lambda: webbrowser.open(f'https://github.com/{REPO}/releases/latest')); menu.addSeparator()
-    act_on = QAction(T('show', cfg['hotkey']), menu, checkable=True, checked=True); act_on.triggered.connect(lambda c: setattr(wk, 'enabled', c)); menu.addAction(act_on)
+    act_on = QAction(T('show', cfg['hotkey']), menu, checkable=True, checked=True); act_on.triggered.connect(lambda c: (setattr(wk, 'enabled', c), wk.nudge.set())); menu.addAction(act_on)
     for k in ('show_ground', 'show_stash', 'show_inventory', 'show_session', 'show_graph'):
         a = QAction(T(k), menu, checkable=True, checked=cfg[k]); a.triggered.connect(lambda c, k=k: setv(k, c)); menu.addAction(a)
     menu.addSeparator()
@@ -195,7 +233,7 @@ def main():
         cfg['league'] = v; save_cfg(cfg); run['auto_league'] = pick_league if v == 'auto' else None
         if v != 'auto': wk.want = v
         else: threading.Thread(target=lambda: setattr(wk, 'want', pick_league() or None), daemon=True).start()
-    lm = menu.addMenu(T('league')); lg = QActionGroup(lm); leagues = []
+    lm = menu.sub(T('league')); lg = QActionGroup(lm); leagues = []
 
     def fill_leagues():
         lm.clear()
@@ -210,7 +248,7 @@ def main():
         """Start again with the new language. The new process waits until this one has ended."""
         env = {k: v for k, v in os.environ.items() if not k.startswith('_PYI') and k != '_MEIPASS2'}; env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'; env['EE2PO_WAIT'] = '1'
         subprocess.Popen([sys.executable] if FROZEN else [sys.executable, os.path.abspath(__file__)], env=env, close_fds=True); app.quit()
-    menu.addAction(T('refresh_now')).triggered.connect(wk.refresh_now)
+    again = menu.addAction(T('refresh_now')); again.setProperty('stay', True); again.triggered.connect(wk.refresh_now)
     menu.addAction(T('reset_session')).triggered.connect(lambda: wk.store and wk.store.reset_session())
 
     def export():
@@ -223,8 +261,16 @@ def main():
         if QMessageBox.question(None, NAME, T('clear_ask')) == QMessageBox.Yes: wk.forget = True
     menu.addAction(T('clear')).triggered.connect(clear); menu.addSeparator()
     auto = QAction(T('autostart'), menu, checkable=True, checked=autostart()); auto.triggered.connect(lambda c: auto.setChecked(autostart(c))); menu.addAction(auto)
-    menu.addAction(T('folder')).triggered.connect(lambda: os.startfile(ROOT)); menu.addAction(T('quit')).triggered.connect(app.quit)
-    seen = dict(ready=False, first=False)
+    menu.addAction(T('how')).triggered.connect(lambda: show_guide()); menu.addAction(T('folder')).triggered.connect(lambda: os.startfile(ROOT)); menu.addAction(T('quit')).triggered.connect(app.quit)
+    seen = dict(ready=False, first=False, bad='', ini=0); guide = []
+
+    def show_guide():
+        if not guide: guide.append(Guide(cfg['hotkey']))
+        g = guide[0]; g.show(); g.raise_(); g.activateWindow(); tick()
+
+    def preview(on): wk.preview = on; wk.nudge.set()          # the game stays covered with prices while the menu is open, so every change can be seen
+    menu.aboutToShow.connect(lambda: preview(True)); menu.aboutToHide.connect(lambda: preview(False))
+    ov.raised = lambda: [m.raise_() for m in [menu] + menu.findChildren(QMenu) if m.isVisible()]
 
     bye = win.quit_event()
 
@@ -233,9 +279,15 @@ def main():
         p = wk.prices; hm = lambda x: time.strftime('%H:%M', time.localtime(x)); s = wk.status
         if p and p.time: s += ' · ' + T('price_at', hm(p.time), hm(max(time.time(), p.due(run['refresh_minutes']))))
         head.setText(f'{run["league"]} · {s}'); tray.setToolTip(f'{NAME} {VERSION}\n{s}'[:127]); g = win.u.GetForegroundWindow(); hk.set(bool(g) and 'pathofexile' in win.exe_of(g))
+        if time.time() - seen['ini'] > 15:                  # a setting of the game that hides everything: say so once, when the game is running
+            seen['ini'] = time.time(); bad = obstacle(game_ini())
+            if bad and bad != seen['bad'] and s.startswith(T('ready')): tray.showMessage(NAME, T(bad), tray.icon(), 12000); log(bad)
+            if not bad or s.startswith(T('ready')): seen['bad'] = bad
+            seen['now'] = bad
+        if guide: guide[0].say(f'<b>{T("state")}</b> {T(seen["now"]) if seen["now"] else T("guide_ready") if wk.status == T("ready") else wk.status}')
         if not seen['ready'] and p and p.time and wk.book_version >= 0:
             seen['ready'] = True
-            if seen['first']: tray.showMessage(NAME, T('hello'), tray.icon(), 8000)
+            if seen['first'] and not (guide and guide[0].isVisible()): tray.showMessage(NAME, T('hello'), tray.icon(), 8000)
         elif not seen['first'] and p and not p.time: seen['first'] = True; tray.showMessage(NAME, T('first'), tray.icon(), 6000)
 
     def background():
@@ -254,6 +306,7 @@ def main():
     bus.release.connect(release); tray.messageClicked.connect(lambda: found[0] and webbrowser.open(f'https://github.com/{REPO}/releases/latest'))
     hk = Hotkey(cfg['hotkey'], toggle); app.installNativeEventFilter(hk); tm = QTimer(); tm.timeout.connect(tick); tm.start(700); menu.aboutToShow.connect(tick)
     tray.setContextMenu(menu); tray.show(); wk.start(); threading.Thread(target=background, daemon=True).start(); log('running')
+    if new: show_guide()
     app.exec(); hk.set(False); wk.stop.set(); wk.reload.set(); wk.join(5); tray.hide(); log('exit')
     os._exit(0)                                              # everything is saved; background threads must not outlive the window system
 

@@ -11,6 +11,7 @@ u.GetDC.restype = W.HDC; u.GetDC.argtypes = [W.HWND]; u.ReleaseDC.argtypes = [W.
 u.PrintWindow.argtypes = [W.HWND, W.HDC, W.UINT]; u.GetClientRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
 u.ClientToScreen.argtypes = [W.HWND, C.POINTER(W.POINT)]; u.IsIconic.argtypes = [W.HWND]; u.IsWindow.argtypes = [W.HWND]
 u.RegisterHotKey.argtypes = [W.HWND, C.c_int, W.UINT, W.UINT]; u.UnregisterHotKey.argtypes = [W.HWND, C.c_int]
+u.WindowFromPoint.restype = u.GetAncestor.restype = W.HWND; u.WindowFromPoint.argtypes = [W.POINT]; u.GetAncestor.argtypes = [W.HWND, W.UINT]
 u.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
 g.CreateCompatibleDC.restype = W.HDC; g.CreateCompatibleDC.argtypes = [W.HDC]; g.DeleteDC.argtypes = [W.HDC]
 g.CreateDIBSection.restype = W.HBITMAP; g.CreateDIBSection.argtypes = [W.HDC, C.c_void_p, W.UINT, C.POINTER(C.c_void_p), W.HANDLE, W.DWORD]
@@ -38,6 +39,11 @@ def rect(hwnd):
     r = W.RECT(); p = W.POINT(0, 0)
     if not u.GetClientRect(hwnd, C.byref(r)) or u.IsIconic(hwnd): return None
     u.ClientToScreen(hwnd, C.byref(p)); return (p.x, p.y, r.right, r.bottom) if r.right > 200 and r.bottom > 200 else None
+
+
+def in_view(hwnd, r):
+    """Can the game be seen although another window (our own menu) is in front? Looks at three points of it."""
+    return sum(u.GetAncestor(u.WindowFromPoint(W.POINT(int(r[0] + r[2] * x), int(r[1] + r[3] * y))), 2) == hwnd for x, y in ((.2, .2), (.5, .2), (.5, .5))) >= 2
 
 
 def cursor():

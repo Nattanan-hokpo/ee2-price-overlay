@@ -12,6 +12,9 @@ from store import Store
 from text import t as T
 
 H = 1080
+# worn items: x from the right edge of the window, y from the top. The game shows a tooltip for each of them.
+WORN = [(-658, -598, 125, 228), (-592, -484, 121, 334), (-466, -407, 211, 271), (-466, -407, 276, 336), (-388, -277, 106, 218), (-388, -277, 226, 389), (-259, -199, 211, 271), (-259, -199, 276, 336),
+        (-181, -69, 121, 334), (-68, -12, 125, 228), (-518, -409, 342, 454), (-388, -277, 394, 453), (-259, -149, 342, 454), (-491, -432, 462, 569), (-231, -172, 462, 569), (-411, -251, 489, 541)]
 STASH_TITLES, OTHER_TITLES = ('คลังเก็บของ', 'stash'), ('คลังเก็บของกิลด์', 'คลังกิลด์', 'guild stash', 'ค้าขาย')
 
 
@@ -27,6 +30,7 @@ class Worker(threading.Thread):
         self.stop, self.reload = threading.Event(), threading.Event(); self.status = T('starting'); self.want = None; self.prices = None; self.forget = False; self.book_version = -1; self.now = False
         self.caches, self.inv_cache, self.cur, self.settle, self.last = {}, {}, None, 0, None; self.enabled = True
         self.title_ok = None; self.store = None; self.ms = 0; self.logged = set(); self.gbox, self.gfull = None, 0
+        self.frame, self.tip, self.nudge, self.preview = None, False, threading.Event(), False
 
     # ---- prices ------------------------------------------------------------------------------------------------
     def value(self, items):
@@ -82,7 +86,7 @@ class Worker(threading.Thread):
                 if not hwnd or not win.u.IsWindow(hwnd): hwnd = win.find_game()
                 r = win.rect(hwnd) if hwnd else None
                 if not r: self.status = T('wait_game'); self._save(); self._out(None); time.sleep(1.5); continue
-                if win.u.GetForegroundWindow() != hwnd or not self.enabled: self.status = T('ready'); self._save(); self._out(None); time.sleep(.25); continue
+                if not self.enabled or win.u.GetForegroundWindow() != hwnd and not (self.preview and win.in_view(hwnd, r)): self.status = T('ready'); self._save(); self._out(None); time.sleep(.25); continue
                 t = time.perf_counter(); img = cap.grab(hwnd, r[2], r[3])
                 if img is not None:
                     s = r[3] / H
@@ -96,23 +100,35 @@ class Worker(threading.Thread):
                 errs += 1
                 if errs < 4: self.log(traceback.format_exc())
                 hwnd = None; wait = 1
-            time.sleep(wait * self.cfg['slow'])
+            self.nudge.wait(wait * self.cfg['slow']); self.nudge.clear()
         self.store.save(); cap.close()
 
     def _save(self):
         if time.time() - self.saved > 10: self.store.save(); self.saved = time.time()
 
     def _out(self, st):
+        if st is None: self.frame = None
         if st is not None or self.last is not None: self.last = st; self.publish(st)
+
+    def over_item(self, cur):
+        """Is the mouse on an item of an open panel? Then the game draws its tooltip, which must stay readable. Also called by the window
+        between two looks, so it works on the last picture."""
+        f, t = self.frame, self.cur
+        if f is None: return False
+        img, so, io = f; x, y = cur; W = img.shape[1]
+        if so and 5 < x < 655 and 125 < y < 765: return bool(self.title_ok) and self._hovering(img, cur, STASH['x0'], STASH['y0'], self.caches.get(t['id'], {}) if t else {})
+        if not io or x < W - 660 or x >= W: return False
+        if W + INV['x0'] < x and INV['y0'] < y < INV['y0'] + 5 * CELL: return self._hovering(img, cur, W + INV['x0'], INV['y0'], self.inv_cache)
+        return any(W + a < x < W + b and c < y < d for a, b, c, d in WORN)
 
     # ---- one frame ---------------------------------------------------------------------------------------------
     def look(self, img, cur):
         W = img.shape[1]; P = self.scan.panels; st = dict(stash=None, inv=None, ground=[])
-        so = P.is_open(img, 'stash'); io = P.is_open(img, 'inv')
+        so = P.is_open(img, 'stash'); io = P.is_open(img, 'inv'); self.frame = (img, so, io); self.tip = self.over_item(cur)
         if so and self.cfg['show_stash']: st['stash'] = self._stash(img, cur, so == 2)
         if not so: self.cur = None; self.title_ok = None
         if io and self.cfg['show_inventory']: st['inv'] = self._inv(img, cur, W)
-        if self.cfg['show_ground'] and not (so and io):
+        if self.cfg['show_ground'] and not (so and io) and not self.tip:              # the words of a tooltip are no labels
             x0, x1 = 668 if so else 0, W - 665 if io else W
             y0, y1 = 40, 880; now = time.time(); box = self.gbox
             if box and now - self.gfull < .3:                                    # between full looks only follow the labels that are there
@@ -146,15 +162,15 @@ class Worker(threading.Thread):
         return self._tab_state(img, cur, t)
 
     def _tab_state(self, img, cur, t):
-        P = self.scan.panels; c = self.caches.setdefault(t['id'], {}); over = 5 < cur[0] < 655 and 90 < cur[1] < 765; tip = over and cur[1] > 125 and self._hovering(img, cur, STASH['x0'], STASH['y0'], c)
+        P = self.scan.panels; c = self.caches.setdefault(t['id'], {}); over = 5 < cur[0] < 655 and 90 < cur[1] < 765; tip = self.tip           # also a wide tooltip of the inventory reaches the stash
         if tip and c.get('done'):                                                # a tooltip hides cells: keep what we know
-            return self._stash_state(t, [i for i in c['items'] if self._same(img, i, c)])
+            return self._stash_state(t, self._still(img, c, cur))
         g = cv2.cvtColor(img[120:765, :660], cv2.COLOR_BGR2GRAY); blank = float(g[20:, 20:640].std()) < 6
         if blank:                                                                # still loading, or really empty
             if time.time() - self.settle > 2.5 and c.get('done'): c['items'] = []; self.store.put(t, {}, 0)
             return self._stash_state(t, [])
         if P.is_grid(g, STASH['x0'], STASH['y0'] - 120, 12, 12) > .6: c['grid'] = True
-        elif over and c.get('grid'): return self._stash_state(t, [i for i in c['items'] if self._same(img, i, c)] if c.get('done') else [])     # a tooltip hides the lines
+        elif over and c.get('grid'): return self._stash_state(t, self._still(img, c, cur) if c.get('done') else [])     # a tooltip hides the lines
         else: c['grid'] = False
         quad = c['grid'] and P.is_grid(g, STASH['x0'], STASH['y0'] - 120, 12, 12, True) > .6
         if quad: return dict(self._stash_state(t, []), quad=True)                   # its numbers are too small to be read reliably: no value is better than a wrong one
@@ -164,7 +180,7 @@ class Worker(threading.Thread):
             if len(items) + c.get('unpriced', 0) < 6:
                 gem = self.scan.gem_tab(img, c)
                 if len(gem) >= len(items): items = gem; got = dict(c.get('gmax', {})); c['unpriced'] = 0
-        if over and c.get('done') and self._lost(c['items'], items): return self._stash_state(t, [i for i in c['items'] if self._same(img, i, c)])
+        if over and c.get('done') and self._lost(c['items'], items): return self._stash_state(t, self._still(img, c, cur))
         c['items'], c['done'] = items, not tip
         for i in items: i['ref'] = self._thumb(img, i)
         if time.time() - self.settle > .25 and not tip: self.store.put(t, got, c.get('unpriced', 0)); self.store.note(self.value)
@@ -177,10 +193,14 @@ class Worker(threading.Thread):
 
     def _hovering(self, img, cur, x0, y0, c):
         """The mouse is on an item, so its tooltip may hide other slots (with or without a price of its own)."""
+        if c.get('occ') is None and c.get('sres') is not None:                   # a special tab: its slots are in other places
+            if any(abs(cur[0] - 8 * i) < 29 and abs(cur[1] - 8 * j) < 29 for i, j in list(c['sres'])) or any(self._inside(cur, i) for i in c.get('items', [])): return True
+            X, Y = int(cur[0]), int(cur[1])
+            if not (30 < X < 638 and 142 < Y < 748): return False
+            a = img[Y - 20:Y + 20, X - 20:X + 20]
+            if self.scan.occupied(a[6:-6, 6:-6].astype(np.float32)): return True
+            a = a.max(2); return bool(a[12:-12, 12:-12].min() < 22 and np.percentile(a, 10) < 22 and np.percentile(a, 96) > 35)       # an empty slot is dark, with a faint picture of its item
         x, y = (int(round(o + int((q - o) // CELL) * CELL)) for q, o in zip(cur, (x0, y0))); k = int(CELL)
-        if c.get('occ') is None:                                                 # special tabs have slots in other places
-            for i in c.get('items', []):
-                if i['x'] <= cur[0] <= i['x'] + i['w'] and i['y'] <= cur[1] <= i['y'] + i['h']: x, y = int(i['x']), int(i['y']); break
         a = img[max(0, y) + 3:y + k - 3, max(0, x) + 3:x + k - 3]
         return a.size > 0 and bool(self.scan.occupied(a.astype(np.float32)))
 
@@ -188,8 +208,12 @@ class Worker(threading.Thread):
     def _thumb(img, i):
         x, y, w, h = (int(round(i[k])) for k in 'xywh'); return cv2.resize(img[max(0, y):y + h, max(0, x):x + w], (6, 6), interpolation=cv2.INTER_AREA).astype(np.float32)
 
-    def _same(self, img, i, c):
-        return 'ref' in i and np.abs(self._thumb(img, i) - i['ref']).mean() < 9
+    @staticmethod
+    def _inside(cur, i): return i['x'] <= cur[0] < i['x'] + i['w'] and i['y'] <= cur[1] < i['y'] + i['h']
+
+    def _still(self, img, c, cur):
+        """The known items that can be seen now, while a tooltip hides others. It never hides the item it belongs to."""
+        return [i for i in c['items'] if self._inside(cur, i) or 'ref' in i and np.abs(self._thumb(img, i) - i['ref']).mean() < 9]
 
     def _stash_state(self, t, items):
         b = self.prices.by_name; tabs = [(x['name'], self.value(x['items']), x is t) for x in self.store.tabs if x['time']]; al = {}
@@ -205,11 +229,11 @@ class Worker(threading.Thread):
 
     def _inv(self, img, cur, W):
         c = self.inv_cache; x0 = W + INV['x0']; worn = W - 660 < cur[0] < W and 95 < cur[1] < 585                  # tooltips of worn items can reach down to the slots
-        tip = worn or x0 < cur[0] < W and INV['y0'] < cur[1] < INV['y0'] + 5 * CELL and self._hovering(img, cur, x0, INV['y0'], c)
-        if tip and c.get('done'): items = [i for i in c['items'] if self._same(img, i, c)]
+        tip = worn or self.tip
+        if tip and c.get('done'): items = self._still(img, c, cur)
         else:
             items = self.scan.grid(img, x0, INV['y0'], 12, 5, c)
-            if c.get('done') and cur[0] > x0 - 20 and self._lost(c['items'], items): items = [i for i in c['items'] if self._same(img, i, c)]
+            if c.get('done') and cur[0] > x0 - 20 and self._lost(c['items'], items): items = self._still(img, c, cur)
             else:
                 c['items'], c['done'] = items, not tip
                 for i in items: i['ref'] = self._thumb(img, i)

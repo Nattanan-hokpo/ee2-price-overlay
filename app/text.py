@@ -28,6 +28,18 @@ T = {
     'hello': ('พร้อมใช้แล้วค่ะ เปิดคลังหรือกระเป๋าในเกมได้เลย ตั้งค่าได้โดยคลิกขวาที่ไอคอนนี้', 'Ready. Open your stash or inventory in the game. Right-click this icon for settings.'),
     'first': ('เปิดครั้งแรก กำลังโหลดราคากับรูปไอเทม รอสักครู่นะคะ', 'First start: downloading prices and item pictures, one moment.'),
     'new_version': ('มีรุ่นใหม่ {} คลิกเพื่อเปิดหน้าดาวน์โหลด', 'Version {} is out. Click to open the download page.'), 'get_version': ('ดาวน์โหลดรุ่นใหม่ {}', 'Download version {}'),
+    'how': ('วิธีใช้', 'How to use'), 'guide_ok': ('เข้าใจแล้ว', 'Got it'), 'state': ('ตอนนี้:', 'Right now:'),
+    'guide': ('<p style="font-size:15px"><b>ทำให้ราคาขึ้นในเกม</b></p><ol><li>รอครั้งแรกสักครู่ โปรแกรมจะโหลดราคาและรูปไอเทมเอง (ราว 13 MB)</li>'
+              '<li>ในเกม ไปที่ Options &gt; Graphics แล้วเลือกโหมดหน้าจอเป็น <b>Windowed Fullscreen</b> หรือ Windowed</li>'
+              '<li>เปิดคลังแล้ว<b>คลิกดูทีละแท็บ</b> ราคาจะขึ้นเองบนของแต่ละชิ้น แท็บที่เคยเปิดดูแล้วจะรวมอยู่ในมูลค่าคลัง</li></ol>'
+              '<p>เวลาส่องไอเทม การ์ดมูลค่าจะหลบให้เอง ของ rare และของที่ไม่มีราคาใน poe.ninja จะไม่มีป้าย<br>ซ่อนหรือแสดง: <b>{}</b> ในเกม · ตั้งค่า: คลิกขวาที่ไอคอน Divine Orb ข้างนาฬิกา (อาจซ่อนอยู่ใต้ลูกศร ^)</p>',
+              '<p style="font-size:15px"><b>How to see prices in the game</b></p><ol><li>Give the first start a moment: prices and item pictures are downloaded (about 13 MB).</li>'
+              '<li>In the game, open Options &gt; Graphics and set the display mode to <b>Windowed Fullscreen</b> or Windowed.</li>'
+              '<li>Open your stash and <b>click through its tabs once</b>. Prices appear on the items by themselves; every tab you have opened counts towards the total.</li></ol>'
+              '<p>The cards step aside while you look at an item. Rares and anything poe.ninja has no price for get no tag.<br>Hide or show: <b>{}</b> in the game · Settings: right-click the Divine Orb icon next to the clock (it may be under the ^ arrow).</p>'),
+    'guide_ready': ('พร้อมแล้วค่ะ เปิดคลังในเกมได้เลย', 'Ready. Open your stash in the game.'),
+    'bad_fullscreen': ('เกมตั้งเป็น Fullscreen อยู่ ป้ายราคาจะมองไม่เห็นค่ะ เปลี่ยนเป็น Windowed Fullscreen ใน Options > Graphics', 'The game is set to Fullscreen, so prices cannot be seen. Choose Windowed Fullscreen in Options > Graphics.'),
+    'bad_language': ('อ่านได้เฉพาะเกมภาษาไทยกับอังกฤษค่ะ ถ้าเกมเป็นภาษาอื่น ราคาจะไม่ขึ้น', 'Only the Thai and the English game can be read. Prices do not show in other languages.'),
     'csv_head': ('แท็บ,ไอเทม,จำนวน,ราคาต่อชิ้น (div),รวม (div),รวม (ex)', 'Tab,Item,Count,Each (div),Total (div),Total (ex)'), 'bags': ('กระเป๋า', 'Inventory'),
 }
 _lang = 0
