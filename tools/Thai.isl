@@ -59,6 +59,7 @@ UninstalledAll=ถอน %1 ออกเรียบร้อยแล้ว
 UninstalledMost=ถอน %1 เสร็จแล้ว บางไฟล์ลบไม่ได้ ลบเองได้ภายหลัง
 UninstallStatusLabel=กำลังถอน %1 รอสักครู่
 WizardUninstalling=สถานะการถอน
+[CustomMessages]
 AdditionalIcons=ไอคอน:
 CreateDesktopIcon=สร้างไอคอนบนเดสก์ท็อป
 LaunchProgram=เปิด %1
