@@ -34,7 +34,7 @@ class Panel(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating); self.setMouseTracking(True); self.setWindowTitle('EE2 Price Overlay - item')
         self.look, self.market, self.prices, self.cfg = look, market, prices, cfg; self.key = self.it = self.s = self.ans = self.info = None; self.pin = False; self.hits, self.ops, self.under = [], [], None; self.busy = ''
         self.scale, self.gone, self.near = 1., 0., 1e9; self.later = QTimer(self); self.later.setSingleShot(True); self.later.timeout.connect(self.ask)
-        self.eye = QTimer(self); self.eye.setInterval(50); self.eye.timeout.connect(self.watch); self.raised = None; self.away = self.rest = False; self.front = (0, True)
+        self.eye = QTimer(self); self.eye.setInterval(50); self.eye.timeout.connect(self.watch); self.raised = None; self.away = self.rest = False; self.held = lambda: True; self.front = (0, True)
 
     # ---- what is shown -----------------------------------------------------------------------------------------
     def open(self, d):
@@ -72,8 +72,9 @@ class Panel(QWidget):
 
     def clicked(self, shop=False):
         """A click in the game: the player does something, so out of the way. A pinned card only makes room for the window with the price of a sale."""
-        if self.key is None or self.far() == 0: return
-        if not self.pin: self.shut()
+        if self.key is None: return
+        if self.far() == 0: self.leave()                                       # the card came up under the mouse: it goes when the mouse does
+        elif not self.pin: self.shut()
         elif shop and self.isVisible():
             r, s = self.view; d = self.last; W = r[2] / s; self.at = spot(d['tip'], d['cur'], (WIDE, self.high), W, r[3] / s, (*d['keep'], (W / 2 + PRICE_WINDOW[0], *PRICE_WINDOW[1:]))); self.fit()
 
@@ -84,9 +85,13 @@ class Panel(QWidget):
         x, y = win.cursor(); g = self.geometry(); return max(g.left() - x, x - g.right(), g.top() - y, y - g.bottom(), 0)
 
     def watch(self):
-        if self.pin and not self.ours(): self.away = True; self.hide(); return                # pinned, but the player went to another program
+        if not self.ours():                                                  # the player went to another program: a pinned card comes back with the game
+            if self.pin: self.away = True; self.hide()
+            else: self.shut()
+            return
         if self.away: self.away = False; self.show()
         d = self.far()
+        if not self.pin and not self.gone and not self.held(): self.leave()          # whatever was missed: no card without its item
         if d == 0:
             self.gone = time.monotonic() + .25 if self.gone else 0.
             self.near = 0; return

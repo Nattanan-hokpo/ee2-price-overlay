@@ -369,6 +369,21 @@ class TooltipTest(unittest.TestCase):
         o = R(); im = self.scene(); f = tooltip.find(im); f.update(rarity='rare', lines=[(f['title'][1], f['rgb'])] + f['lines'], title=f['title'][:1]); o.say = [['Storm Heart'], ['Sombre Gloves']]; r = tooltip.Reader(o, None, t, names.NameIndex({}, []), 'en'); it = r.title(im, f)
         self.assertEqual((it['name'], it['base'], it['cls']), ('Storm Heart', 'Sombre Gloves', 'Gloves')); f['rarity'] = 'normal'; o.say = [['Fierce Greathelm']]; self.assertEqual(r.title(im, f)['cls'], 'Helmet'); o.say = [['Damage with a Fierce Greathelm in the hand of somebody']]; self.assertIsNone(r.title(im, f))
 
+    def test_list_of_the_market(self):
+        """Descriptions one above the other: the one beside the mouse counts, and none takes the lines of the next."""
+        L = [(('Gloves', self.GREY), None, (f'+{n}% to Fire Resistance', self.BLUE), ('12% more', self.BLUE), ('~b/o 70 divine', self.GREY)) for n in (31, 32, 33)]; im = self.scene(100, 1280, 298, L[0])
+        for k in (1, 2): z = self.scene(100, 1280, 298, L[k]); im[100 + 270 * k:100 + 270 * k + 262] = z[100:362]
+        for k, y in ((0, 180), (1, 460), (2, 700)):
+            t = tooltip.find(im, (830, y)); self.assertEqual((len(t['title']), len(t['lines'])), (2, 4)); self.assertLess(abs(t['rect'][1] - 100 - 270 * k), 8); self.assertLess(t['rect'][3], 262)
+        self.assertIsNone(tooltip.find(im, (300, 460))); self.assertIsNone(tooltip.find(im, (830, 50))); self.assertNotIn('part', t); im = np.roll(im, 190, 0); self.assertTrue(tooltip.find(im, (830, 930))['part'])          # cut off at the lower end of the list
+
+    def test_note_of_the_seller(self):
+        t = json.loads(gzip.open(stats.BASE, 'rt', encoding='utf-8').read())
+        class R:
+            where = []
+            def read(self, pics, *a): self.where = [[] for _ in pics]; return [(s, 1.) for s in ('Gloves', '+38% to Fire Resistance', '~b/o 70 divine', '12% increased Fire Damage')[:len(pics)]]
+        im = self.scene(); f = tooltip.find(im); f['lines'] = f['lines'][:3] + f['lines'][2:3]; it = dict(rarity='rare', name='x', base='Sombre Gloves', cls='Gloves'); tooltip.Reader(R(), stats.StatIndex(t, 'en'), t, names.NameIndex({}, []), 'en').body(im, f, it); self.assertEqual([m['values'] for m in it['mods']], [[38.], [12.]])
+
     def test_at_the_lower_edge(self):
         im = self.scene(); self.assertIsNone(tooltip._bar(im, 900, 1070, 1100)); tooltip.find(np.roll(im, 1040 - 200, 0))
 
@@ -501,6 +516,11 @@ class PanelTest(unittest.TestCase):
             row = next(r for r, a in c.hits if a == ('row', 0)); was = c.s['rows'][0]['on']; c.do(('row', 0)); self.assertNotEqual(c.s['rows'][0]['on'], was); low = c.s['rows'][0]['min']; c.do(('step', 0, 1)); self.assertGreater(c.s['rows'][0]['min'], low); self.assertTrue(c.s['rows'][0]['on'] and c.later.isActive())
             c.do(('need', -1)); c.do(('flag', 0)); c.do(('pin',)); q = QImage(c.width(), c.height(), QImage.Format_ARGB32); q.fill(0); c.render(q); self.assertGreater(np.frombuffer(q.constBits(), np.uint8).reshape(c.height(), c.width(), 4)[..., :3].std(), 5); self.assertEqual([(a, r.getRect(), c.high) for r, a in c.hits if r.left() < 0 or r.right() > panel.WIDE or r.bottom() > c.high], []); c.far = lambda: 50; c.clicked(True); g = c.geometry(); self.assertTrue(c.isVisible() and (g.right() < 700 or g.left() >= 1220 or g.top() >= 700 or g.bottom() < 378), g); c.pin = False; c.far = lambda: 0; c.clicked(); self.assertTrue(c.isVisible()); c.far = lambda: 50; c.clicked(); self.assertFalse(c.isVisible())
             n = len(asked); c.open(dict(key=2, shop=True, item=it, search=dict(s, need=1), info=None, count=1, tip=(1163, 226, 757, 470), cur=(1717, 749), view=((0, 0, 1920, 1080), 1.), keep=(), expect=True)); self.assertTrue(c.rest); self.assertEqual(len(asked), n); c.do(('again',)); self.assertEqual(len(asked), n + 1); c.shut()
+            d = dict(key=3, item=it, search=None, info=dict(value=.5, chg=0.), count=1, tip=(1163, 226, 757, 470), cur=(1717, 749), view=((0, 0, 1920, 1080), 1.), keep=(), expect=False); c.ours = lambda: True
+            c.open(d); c.held = lambda: True; c.watch(); self.assertTrue(c.isVisible() and not c.gone); c.held = lambda: False; c.watch(); self.assertTrue(c.gone); c.gone -= 9; c.watch(); self.assertFalse(c.isVisible())          # the item is gone and nobody said so
+            c.open(d); c.far = lambda: 0; c.clicked(); self.assertTrue(c.gone and c.isVisible()); c.far = lambda: 50; c.watch(); c.gone -= 9; c.watch(); self.assertFalse(c.isVisible())                                   # came up under the mouse
+            c.open(d); c.held = lambda: True; c.ours = lambda: False; c.watch(); self.assertFalse(c.isVisible()); c.ours = lambda: True; c.watch(); self.assertFalse(c.isVisible())                                          # another program
+            c.open(d); c.do(('pin',)); c.held = lambda: False; c.watch(); self.assertTrue(c.isVisible()); c.ours = lambda: False; c.watch(); self.assertFalse(c.isVisible()); c.ours = lambda: True; c.watch(); self.assertTrue(c.isVisible()); c.do(('pin',)); c.watch(); c.gone -= 9; c.watch(); self.assertFalse(c.isVisible())
 
     def test_hover(self):
         """The card comes when the mouse rests on an item and goes with the description."""

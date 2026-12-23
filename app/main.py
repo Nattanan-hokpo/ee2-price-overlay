@@ -213,7 +213,7 @@ def main():
     tray = QSystemTrayIcon(QIcon(os.path.join(APP, 'overlay.ico'))); menu = Menu(); found = ['']
     ov.probe, ov.nudge = wk.over_item, wk.nudge.set
     market = Market(lambda: wk.prices.league, bus.trade.emit, log, os.path.join(DATA, 'trade_wait.json')); card = Panel(ov, market, lambda: wk.prices, run); eye = Hover(wk, bus.hover.emit, run, log)
-    bus.hover.connect(lambda d: card.open(d) if isinstance(d, dict) else card.clicked(d == 'shop') if d else card.leave()); bus.trade.connect(card.answer); eye.inside = lambda: card.isVisible() and card.near == 0; ov.hold = card.isVisible
+    bus.hover.connect(lambda d: card.open(d) if isinstance(d, dict) else card.clicked(d == 'shop') if d else card.leave()); bus.trade.connect(card.answer); eye.inside = lambda: card.isVisible() and card.near == 0; card.held = eye.holds; ov.hold = card.isVisible
 
     def toggle(): wk.enabled = not wk.enabled; act_on.setChecked(wk.enabled); wk.nudge.set()
 

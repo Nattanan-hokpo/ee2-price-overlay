@@ -32,6 +32,7 @@ EE2 Price Overlay
   - "ต้องตรงอย่างน้อย" = ไม่ต้องตรงทุกข้อก็ได้ ถ้าหาไม่เจอโปรแกรมจะลดข้อให้เองในการค้นครั้งแรก
   - ขีดใต้ตัวเลขของ unique บอกว่าค่านี้ดีแค่ไหนเมื่อเทียบกับที่เป็นไปได้
   - คลิกในเกมเมื่อไร การ์ดจะหลบให้ทันที และไม่ขึ้นตอนเปิดหน้าต่างขายให้ NPC หรือหน้าต่างตั้งราคาขาย
+  - ในตลาดของเกม ชี้ที่ชิ้นไหนในรายการ การ์ดจะเช็กเฉพาะชิ้นนั้น ชิ้นล่างสุดที่เห็นไม่ครบต้องเลื่อนให้เห็นก่อน
   - "ปักหมุด" ให้การ์ดค้างไว้แม้คลิกในเกม เช่นอยากดูราคาระหว่างตั้งขาย คลิกขวาบนการ์ดเพื่อปิด
   ราคาที่ขึ้นเป็นค่ากลางของรายการที่ถูกที่สุด 10 ผู้ขาย เป็นราคาตั้งขาย ไม่ใช่ราคาที่ขายได้จริง
   เว็บเทรดจำกัดจำนวนครั้งที่ค้นได้ (ราว 30 ครั้งต่อ 5 นาที นับรวมกับ Exiled Exchange 2 ถ้าเกินจะถูกพักหลายนาที)
@@ -90,6 +91,7 @@ Price check
   - The bar under a unique's stat shows how good the roll is.
   - The card goes away as soon as you click in the game, and stays away while you sell to an NPC or
     the window for the price of a sale is open.
+  - In the market of the game the card is about the item of the list the mouse is on. Scroll until all of it can be seen.
   - "Pin" keeps the card open even then, a right-click on the card closes it.
   The price is the middle of the ten cheapest sellers: asking prices, not sales. The trade site allows only so many
   searches (about 30 in 5 minutes, together with Exiled Exchange 2; more than that and it stops you for minutes), so the

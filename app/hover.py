@@ -16,7 +16,7 @@ class Hover(threading.Thread):
     def __init__(self, worker, tell, cfg, log):
         """worker: worker.Worker (camera, names, prices). tell(event): None = the description is gone, 'click' or 'shop' = a click in the game ('shop': while a panel other than the stash is open), else what panel.Panel.open takes."""
         super().__init__(daemon=True); self.wk, self.tell, self.cfg, self.log = worker, tell, cfg, log; self.reader = None; self.panels = Panels(); self.known = {}; self.count = 0          # known: what has been read, by the lengths of the lines
-        self.rest = self.pos = None; self.seen = 0; self.shown = None; self.inside = lambda: False
+        self.rest = self.pos = None; self.seen = 0; self.shown = None; self.beat = 0.; self.inside = lambda: False
 
     def _ready(self):
         """Loads the tables with the first item, not with the program."""
@@ -28,6 +28,7 @@ class Hover(threading.Thread):
     def run(self):
         errs = 0
         while not self.wk.stop.wait(.05):
+            self.beat = time.monotonic()
             try:
                 if not self.cfg['show_check'] or not self.wk.enabled or not self.wk.prices or not self.wk.prices.time: self._gone(); time.sleep(.3); continue
                 w = win.u.GetForegroundWindow()
@@ -37,6 +38,10 @@ class Hover(threading.Thread):
                 errs += 1
                 if errs < 5: self.log(traceback.format_exc())
                 time.sleep(1)
+
+    def holds(self):
+        """Is there still a description that the card belongs to?"""
+        return self.shown is not None and time.monotonic() - self.beat < 8
 
     def _exe(self, w):
         if getattr(self, 'last', (0, ''))[0] != w: self.last = (w, win.exe_of(w))
@@ -57,7 +62,10 @@ class Hover(threading.Thread):
             self.seen += 1
             if self.look(w, cur): self.seen = len(LOOKS)
             return
-        if self.shown and now - self.shown[2] > .15: self.shown[2] = now; self._still(w)
+        if not self.shown: return
+        a = self.shown[5]
+        if a and not (a[0] < cur[0] < a[2] and a[1] < cur[1] < a[3]): self._gone()          # a list shows its descriptions all the time: this one counts while the mouse is on it
+        elif now - self.shown[2] > .15: self.shown[2] = now; self._still(w)
 
     def _picture(self, w, r, box=None):
         f = self.wk.cam.grab(w, r, box, time.perf_counter() - .05, .12, True); return f and f[0]
@@ -73,10 +81,10 @@ class Hover(threading.Thread):
         if not r or not self._ready(): return False
         raw = self._picture(w, r)
         if raw is None: return False
-        s = r[3] / H; img = raw if r[3] == H else cv2.resize(raw, (round(r[2] / s), H), interpolation=cv2.INTER_AREA if s > 1 else cv2.INTER_CUBIC); t = tooltip.find(img); c = ((cur[0] - r[0]) / s, (cur[1] - r[1]) / s)
-        if t is None or self.panels.dialog(img, t['rect']): self._gone(); return False
+        s = r[3] / H; img = raw if r[3] == H else cv2.resize(raw, (round(r[2] / s), H), interpolation=cv2.INTER_AREA if s > 1 else cv2.INTER_CUBIC); c = ((cur[0] - r[0]) / s, (cur[1] - r[1]) / s); t = tooltip.find(img, c)
+        if t is None or t.get('part') or self.panels.dialog(img, t['rect']): self._gone(); return False
         x, y, tw, th = t['rect']
-        if max(x - c[0], c[0] - x - tw, y - c[1], c[1] - y - th, 0) > 230: self._gone(); return False                     # the header of some other window
+        if not t['column'] and max(x - c[0], c[0] - x - tw, y - c[1], c[1] - y - th, 0) > 230: self._gone(); return False                     # the header of some other window
         k = tooltip.print_of(t); pic = tooltip.look_of(img, t); d = next((q for q in self.known.get(k, ()) if tooltip.same(q['pic'], pic)), None)
         if d is None:
             it = self.reader.title(img, t)
@@ -88,11 +96,13 @@ class Hover(threading.Thread):
         self.wk_info(d); W = img.shape[1]; key = d['n']; box = [int(q * s) for q in (max(0, x + 30), y + 6, min(W, x + tw - 30), y + 44)]
         more = trade.gear(d['item']) or d['info'] is None and d['item']['cls'] in trade.SOLD
         if not d['info'] and not more: self._gone(); return self._keep(k, d)
-        self.shown = [key, box, time.monotonic(), r, raw[box[1]:box[3], box[0]:box[2]].copy()]
-        ev = dict(key=key, shop=getattr(self.wk, 'title_ok', None) is False, tip=t['rect'], cur=c, view=(tuple(r), s), keep=((W - 628, 588, 622, 268),) if c[0] > W - 660 else ((14, 130, 640, 640),) if c[0] < 660 else ())
+        self.shown = [key, box, time.monotonic(), r, raw[box[1]:box[3], box[0]:box[2]].copy(), t['column'] and (r[0] + (x - 330) * s, r[1] + (y - 12) * s, r[0] + (x + tw + 340) * s, r[1] + (y + th + 24) * s)]
+        ev = dict(key=key, shop=getattr(self.wk, 'title_ok', None) is False, tip=t['rect'], cur=c, view=(tuple(r), s), keep=((t['column'][0] - 330, t['column'][1], t['column'][2] + 670, t['column'][3]),) if t['column'] else ((W - 628, 588, 622, 268),) if c[0] > W - 660 else ((14, 130, 640, 640),) if c[0] < 660 else ())
         if d['full'] or self.cfg.get('check_delay', 0) < 1: self.tell(dict(ev, item=d['item'], search=d['search'], info=d['info'], count=d.get('count', 1), expect=more))          # the name first, when it is to be quick
         if not d['full']:
-            t0 = time.perf_counter(); it = self.reader.body(img, t, d['item']); it['bases'] = self.table['uniques'].get(it['name'], []); d['full'] = True; d['count'] = int(it['props'].get('stack', 1)) or 1
+            t0 = time.perf_counter(); it = self.reader.body(img, t, d['item'])
+            if it['rarity'] in ('rare', 'magic') and it['identified'] and not it['mods'] and more: self._gone(); return False          # not all of it is on the screen yet: a search would find anything
+            it['bases'] = self.table['uniques'].get(it['name'], []); d['full'] = True; d['count'] = int(it['props'].get('stack', 1)) or 1
             make = lambda it=it, i=d['info']: trade.plan(it, self.stats, i)
             if more: d['search'] = make()
             if d['search']: d['search']['fresh'] = make

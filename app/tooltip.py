@@ -23,7 +23,7 @@ def _boxes(img):
     return out
 
 
-def _bar(img, cx, y0, y1, least=38):
+def _bar(img, cx, y0, y1, least=38, most=1000):
     """The frame line of the title bar: one colour from end to end, as far to the left of cx as to the right. -> (x0, x1, y) or None"""
     best = None; W = img.shape[1]
     for y in range(max(0, y0), min(max(0, y1), len(img))):
@@ -32,7 +32,7 @@ def _bar(img, cx, y0, y1, least=38):
         ok = cv2.morphologyEx((np.abs(row - c).max(1) < 34).astype(np.uint8)[None], cv2.MORPH_CLOSE, np.ones((1, 9), np.uint8))[0]
         if not ok[cx]: continue
         l = cx - int(np.argmin(np.append(ok[:cx + 1][::-1], 0))) + 1; r = cx + int(np.argmin(np.append(ok[cx:], 0))) - 1; w = r - l
-        if w >= 200 and abs((l + r) / 2 - cx) < 12 and (best is None or w > best[1] - best[0]): best = (l, r, y)
+        if 200 <= w <= most and abs((l + r) / 2 - cx) < 12 and (best is None or w > best[1] - best[0]): best = (l, r, y)
     return best
 
 
@@ -51,32 +51,50 @@ def _no_icon(b):
     m = (b[1] + b[3]) // 2; return b[0] + 31, m - 9, b[2], m + 9
 
 
-def find(img):
-    """-> dict(rect=(x, y, w, h), rarity, title=[box], lines=[(box, colour)], cx) of the description, or None."""
+def find(img, cur=None):
+    """-> dict(rect=(x, y, w, h), rarity, title=[box], lines=[(box, colour)], cx, column) of the description, or None.
+    The market of the game shows several of them, one above the other: then it is the one beside the mouse (cur), and column is the place of them all."""
     B = _boxes(img); c = Counter((b[0] + b[2]) // 2 for b in B); top = sorted(((c[k - 1] + c[k] + c[k + 1], c[k], k) for k in c), reverse=True)
     for n, _, cx in top[:3]:
         if n < 3: break
-        rows = sorted((b for b in B if abs((b[0] + b[2]) / 2 - cx) <= 3), key=lambda b: b[1])
-        for i, b in enumerate(rows[:-1]):
-            bar = _bar(img, cx, b[1] - 26, b[1] - 3)
-            if not bar and b[1] > 24: continue                                       # at the top edge of the screen the first frame line is cut off
-            low = next((l for y in range(b[3] - 2, b[3] + 52) for l in [_bar(img, cx, y, y + 1, 54)] if l and (not bar or abs(l[1] - l[0] - bar[1] + bar[0]) < 90)), None); bar = bar or low
-            if not low or b[2] - b[0] > low[1] - low[0] - 60: continue                 # a title is never as wide as its frame: that is something behind it
-            col = colour(img, b)
-            if tone(col) == 'story': continue                                        # brown: a line of the story, not the name of a unique
-            two = low[2] - b[3] > 20; r = rarity(col); q = rows[i + 1]
-            if not two and r in ('unique', 'rare') and q[1] - b[3] < 16 and rarity(colour(img, q)) == r:          # what looked like the frame was above the second line of the title
-                low = next((l for y in range(q[3] - 2, q[3] + 30) for l in [_bar(img, cx, y, y + 1, 54)] if l and abs(l[1] - l[0] - bar[1] + bar[0]) < 90), (*low[:2], q[3] + 6)); two = True
-            n = i + 1 + (two and i + 1 < len(rows) and rows[i + 1][1] < low[2] - 6)
-            title = [b, (cx - (bar[1] - bar[0]) // 2 + 50, b[3] + 3, cx + (bar[1] - bar[0]) // 2 - 50, low[2] - 3)] if two else [b]
-            body, y = [], low[2]
-            for q in rows[n:]:
-                if q[1] - y > 62: break
-                body.append(q); y = q[3]
-            if not body: continue
-            x0, x1 = min(bar[0], low[0]), max(bar[1], low[1])
-            top = min(bar[2] - 2, max(0, b[1] - 12)); return dict(rect=(x0 - 1, top, x1 - x0 + 3, y + 12 - top), rarity=r, title=title, lines=[(q, colour(img, q)) for q in map(_no_icon, body)], cx=cx, rgb=col)
+        rows = sorted((b for b in B if abs((b[0] + b[2]) / 2 - cx) <= 3), key=lambda b: b[1]); rows = [b for b in rows if not any(b[2] - b[0] > q[2] - q[0] + 200 and b[1] < q[3] and q[1] < b[3] for q in rows)]          # not the frame around a title
+        out, i = [], 0
+        while i < len(rows) - 1:
+            t, i = _one(img, rows, i, cx)
+            if t: out.append(t)
+        if not out: continue
+        if len(out) == 1: return out[0]
+        x0, y0 = min(t['rect'][0] for t in out), out[0]['rect'][1]; column = (x0, y0, max(t['rect'][0] + t['rect'][2] for t in out) - x0, out[-1]['rect'][1] + out[-1]['rect'][3] - y0)
+        for t in out: t['column'] = column
+        if len(img) - 70 < y0 + column[3]: out[-1]['part'] = True                       # the list goes on below: not all of this item can be seen
+        if cur is None: return out[0]
+        return next((t for t in reversed(out) if cur[1] >= t['rect'][1] - 12), None) if x0 - 330 < cur[0] < x0 + column[2] + 340 and cur[1] < y0 + column[3] + 40 else None
     return None
+
+
+def _one(img, rows, i, cx):
+    """The description whose title is line i. -> (dict or None, the line after it)"""
+    b = rows[i]; bar = _bar(img, cx, b[1] - 26, b[1] - 3)
+    if not bar and b[1] > 24: return None, i + 1                                 # at the top edge of the screen the first frame line is cut off
+    low = next((l for y in range(b[3] - 2, b[3] + 52) for l in [_bar(img, cx, y, y + 1, 54)] if l and (not bar or abs(l[1] - l[0] - bar[1] + bar[0]) < 90)), None); bar = bar or low
+    if not low or b[2] - b[0] > low[1] - low[0] - 60: return None, i + 1           # a title is never as wide as its frame: that is something behind it
+    col = colour(img, b)
+    if tone(col) == 'story': return None, i + 1                                    # brown: a line of the story, not the name of a unique
+    two = low[2] - b[3] > 20; r = rarity(col); q = rows[i + 1]
+    if not two and r in ('unique', 'rare') and q[1] - b[3] < 16 and rarity(colour(img, q)) == r:          # what looked like the frame was above the second line of the title
+        low = next((l for y in range(q[3] - 2, q[3] + 30) for l in [_bar(img, cx, y, y + 1, 54)] if l and abs(l[1] - l[0] - bar[1] + bar[0]) < 90), (*low[:2], q[3] + 6)); two = True
+    n = i + 1 + (two and i + 1 < len(rows) and rows[i + 1][1] < low[2] - 6)
+    title = [b, (cx - (bar[1] - bar[0]) // 2 + 50, b[3] + 3, cx + (bar[1] - bar[0]) // 2 - 50, low[2] - 3)] if two else [b]
+    body, y, x0, x1 = [], low[2], min(bar[0], low[0]), max(bar[1], low[1])
+    for q in rows[n:]:
+        if q[1] - y > 62 or q[2] - q[0] > x1 - x0 - 24: break
+        if body and q[1] - y > 33:                                                # a wide gap with a frame in it: the next item of a list
+            f = _bar(img, cx, y + 3, q[1] - 2)
+            if f and f[1] - f[0] > .8 * (x1 - x0): break
+        body.append(q); y = q[3]
+    if not body: return None, i + 1
+    top = min(bar[2] - 2, max(0, b[1] - 12))
+    return dict(rect=(x0 - 1, top, x1 - x0 + 3, y + 12 - top), rarity=r, title=title, lines=[(q, colour(img, q)) for q in map(_no_icon, body)], cx=cx, rgb=col, column=None), n + len(body)
 
 
 def _ruled(img, cx, y0, y1):
@@ -179,15 +197,17 @@ class Reader:
         for (b, k), s in zip(L, txt):
             if y is not None and _ruled(img, t['cx'], y, b[1]): parts.append([])
             parts[-1].append((s, k)); y = b[3]
-        it.update(props={}, mods=[], corrupted=False, identified=True, mirrored=False, sanctified=False); mods, need = [], False
+        NOTE = re.compile(r'\s*\W?\s*(b/o|price)\s*\d'); it.update(props={}, mods=[], corrupted=False, identified=True, mirrored=False, sanctified=False); mods, need = [], False
         for i, part in enumerate(parts):
             rest = []
             for s, k in part:
+                if NOTE.match(s): continue                                           # what the seller asks for
                 p = self._prop(s)
                 if p and p[0] == 'need': need = True; it['props']['level'] = p[1]
                 elif p and p[0] in ('corrupted', 'mirrored', 'sanctified', 'unidentified'): it.update({'identified': False} if p[0] == 'unidentified' else {p[0]: True})
                 elif p and (i == 0 or not need and k == 'plain'): it['props'].setdefault(*p)
-                elif i and k in ('mod', 'enchant', 'other'): rest.append((s, k))
+                elif p and p[0] == 'ilvl': it['props'].setdefault(*p)
+                elif k in ('mod', 'enchant', 'other') and (i or k == 'mod' and self.stats.find(s)[0] > .85): rest.append((s, k))
             if rest: mods.append(rest)
         blue = [m for m in mods if any(k != 'enchant' for _, k in m) and not all(self._skill(s) for s, _ in m)]
         c = it['cls']; tags = {c, it['name'], 'Shield' if c in ('CrestShield', 'Targe') else '', 'Unique' if it['rarity'] == 'unique' else '', 'ARMOUR' if c in ARMOUR else 'WEAPON' if c in WEAPON else ''}
@@ -198,7 +218,7 @@ class Reader:
                 if not part: continue
                 if kind == 'mod': want = ('implicit', 'explicit') if len(blue) > 1 and m is blue[0] or it['rarity'] == 'normal' else ('explicit', 'implicit')
                 elif kind == 'other': want = ('fractured', 'desecrated', 'crafted', 'explicit')
-                else: want = ('skill',) if kind == 'skill' else ('rune', 'enchant', 'implicit')
+                else: want = ('skill',) if kind == 'skill' else ('crafted', 'enchant', 'rune', 'implicit') if any(k == 'mod' for _, k in m) else ('rune', 'enchant', 'implicit', 'crafted')          # light blue among the others: made by the player
                 for q in self.stats.lines(part, tags, want):
                     ids = self.stats.stats[q['stat']][2] if q['stat'] is not None else {}
                     q['kind'] = next((w for w in want if ids.get(w)), None) or want[0]; q['ids'] = ids.get(q['kind']) or []; it['mods'].append(q)
