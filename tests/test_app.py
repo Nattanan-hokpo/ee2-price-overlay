@@ -289,6 +289,12 @@ class GroundTest(unittest.TestCase):
         n = r.asked; b = b[0]; self.assertEqual(g.read(self.scene('Uncut Gem (Lv 9)'), now=.2, sure=[(b['x'], b['y'], b['w'], b['h'], b['name'], 1)])[0]['name'], b['name']); self.assertEqual(r.asked, n)          # followed: no reading
 
 
+    def test_two_labels_alike(self):
+        """Both looked like the same old label, which can only be replaced once."""
+        g, r = self.ground(['Uncut Skill Gem (Level 8)'] + ['Uncut Skill Gem (Level 9)'] * 2); g.read(self.scene('Uncut Gem (Lv 8)'), now=0); g._digits = lambda k: True; r.read = lambda imgs, batch=8: [('Orb of nothing', .3) for _ in imgs]
+        im = self.scene('Uncut Gem (Lv 8)'); im = np.vstack([im, im]); g.read(im, now=9); self.assertEqual(len(g.known), 2)
+
+
 class TagTest(unittest.TestCase):
     def test_tags(self):
         """Drawn beside the label, on the other side at the edge of the screen, gone with the game."""
@@ -355,6 +361,17 @@ class TooltipTest(unittest.TestCase):
         o.say = [['Candlemakr', 'Sombre Gloves'], ['Gloves', '+38% to Fire Resistance', '12% increased Fire Damage']]; it = r.title(im, f); self.assertEqual((it['name'], it['base'], it['cls'], it['rarity']), ('Candlemaker', 'Sombre Gloves', 'Gloves', 'unique'))
         r.body(im, f, it); self.assertEqual([(m['kind'], m['values']) for m in it['mods']], [('explicit', [38.]), ('explicit', [12.])]); self.assertFalse(it['corrupted']); o.say = [['zzzz', 'qqqq']]; self.assertIsNone(r.title(im, f))
 
+    def test_base_taken_for_a_line(self):
+        """The base of a rare item counts as its base, also when it was not seen as part of the title."""
+        t = json.loads(gzip.open(stats.BASE, 'rt', encoding='utf-8').read())
+        class R:
+            def read(self, pics, *a): return [(s, 1.) for s in self.say.pop(0)[:len(pics)]]
+        o = R(); im = self.scene(); f = tooltip.find(im); f.update(rarity='rare', lines=[(f['title'][1], f['rgb'])] + f['lines'], title=f['title'][:1]); o.say = [['Storm Heart'], ['Sombre Gloves']]; r = tooltip.Reader(o, None, t, names.NameIndex({}, []), 'en'); it = r.title(im, f)
+        self.assertEqual((it['name'], it['base'], it['cls']), ('Storm Heart', 'Sombre Gloves', 'Gloves')); f['rarity'] = 'normal'; o.say = [['Fierce Greathelm']]; self.assertEqual(r.title(im, f)['cls'], 'Helmet'); o.say = [['Damage with a Fierce Greathelm in the hand of somebody']]; self.assertIsNone(r.title(im, f))
+
+    def test_at_the_lower_edge(self):
+        im = self.scene(); self.assertIsNone(tooltip._bar(im, 900, 1070, 1100)); tooltip.find(np.roll(im, 1040 - 200, 0))
+
     def test_price_window(self):
         """The window that asks for the price of a sale has a red cross in the middle of the screen; those of the panels are no such window."""
         import panels; P = panels.Panels(); im = self.scene(); self.assertFalse(P.dialog(im)); c = next(p for x, _, p in P.lm['stash'] if x == 612); im[52:82, 612:646] = c[..., None]; im[52:82, 1869:1903] = c[..., None]; self.assertFalse(P.dialog(im))
@@ -406,6 +423,19 @@ class TradeTest(unittest.TestCase):
         self.assertNotIn('name', q); self.assertEqual(q['filters']['type_filters']['filters'], dict(category=dict(option='armour.gloves'), rarity=dict(option='nonunique'))); self.assertIn('es', q['filters']['equipment_filters']['filters'])
         self.assertIsNone(trade.plan(self.item('currency', cls='Currency'), self.i))
 
+    def test_plain(self):
+        """White gear is searched as white gear, and what poe.ninja does not list by its name alone."""
+        it = self.item('normal', name='Sombre Gloves', mods=[], props=dict(es=27., ilvl=80.)); self.assertTrue(trade.gear(it)); s = trade.plan(it, self.i); f = trade.query(s)['query']; self.assertTrue(s['auto']); self.assertEqual((f['type'], f['filters']['type_filters']['filters']), ('Sombre Gloves', dict(rarity=dict(option='normal'), ilvl=dict(min=80.))))
+        k = self.item('currency', name='Inscribed Ultimatum', base='Inscribed Ultimatum', cls='MiscMapItem', mods=[], props=dict(area=75.)); self.assertFalse(trade.gear(k)); f = trade.query(trade.plan(k, self.i))['query']; self.assertEqual((f['type'], f['filters']['misc_filters']['filters']), ('Inscribed Ultimatum', dict(area_level=dict(min=75.)))); self.assertNotIn('type_filters', f['filters'])
+
+    def test_searches_by_itself(self):
+        """Not too many in five minutes, fewer in a shop; and a pause holds for all of the site."""
+        m = trade.Market(lambda: 'L', None, lambda *_: None); self.assertTrue(m.room(True))
+        for _ in range(4): m.search.sent()
+        self.assertFalse(m.room(True)); self.assertTrue(m.room())
+        for _ in range(4): m.search.sent()
+        self.assertFalse(m.room())
+
     def test_limit(self):
         clock = [1000.]
         with mock.patch.object(time, 'time', lambda: clock[0]):
@@ -423,7 +453,8 @@ class TradeTest(unittest.TestCase):
             l = trade.Limit([(5, 10, 60)], .2); l.heard(H(Retry_After='900'), True); self.assertGreater(l.wait(), 899)
             l = trade.Limit([(5, 10, 60)], .2); l.heard(H(X_Rate_Limit_Rules='Ip,Account', X_Rate_Limit_Account='3:5:60', X_Rate_Limit_Account_State='4:5:60', X_Rate_Limit_Ip='5:10:60', X_Rate_Limit_Ip_State='1:10:0')); self.assertGreater(l.wait(), 60); self.assertEqual(l.rules, [(5, 10, 60)])
             f = os.path.join(HOME, 'wait.json'); told = []; m = trade.Market(lambda: 'L', lambda k, a: told.append(a), lambda *_: None, f)
-            with mock.patch.object(trade.urllib.request, 'urlopen', side_effect=urllib.error.HTTPError('u', 429, 'x', H(Retry_After='900'), None)): self.assertRaises(urllib.error.HTTPError, m._call, m.search, 'x', {})
+            with mock.patch.object(trade.urllib.request, 'urlopen', side_effect=urllib.error.HTTPError('u', 429, 'x', H(Retry_After='900'), None)): self.assertRaises(urllib.error.HTTPError, m._call, m.fetch, 'x', {})
+            self.assertGreater(m.search.wait(), 899)
             self.assertGreater(trade.Market(lambda: 'L', None, memo=f).search.wait(), 899)
 
     def test_pace(self):
@@ -461,6 +492,7 @@ class PanelTest(unittest.TestCase):
             def look(self, *a): return None
             def ask(self, k, s, *a): asked.append(json.dumps(trade.query(s)))
             def cancel(self): pass
+            def room(self, few=False): return not few
         for lang in ('th', 'en'):
             text.use(lang); it = T.item(); s = trade.plan(it, T.i, dict(mods={stats.plain('#% to Fire Resistance'): [20, 40]})); s['fresh'] = lambda: s; c = panel.Panel(o, M(), lambda: P, dict(check_auto=True, trade_status='securable')); n = len(asked)
             c.open(dict(key=1, item=it, search=s, info=dict(value=.5, chg=-20.), count=1, tip=(1163, 226, 757, 470), cur=(1717, 749), view=((0, 0, 1920, 1080), 1.), keep=(), expect=True)); self.assertTrue(c.isVisible()); self.assertEqual(len(asked), n + 1)
@@ -468,6 +500,7 @@ class PanelTest(unittest.TestCase):
             c.answer(1, dict(state='done', id='q', league='L', total=12, need=2, rows=[dict(amount=a, cur='exalted', who=str(a), hot=a == 1, time=time.time() - 9999, ilvl=1, mods={}) for a in (1., 4., 5.)])); self.assertEqual((c.busy, c.s['need']), ('', 2))
             row = next(r for r, a in c.hits if a == ('row', 0)); was = c.s['rows'][0]['on']; c.do(('row', 0)); self.assertNotEqual(c.s['rows'][0]['on'], was); low = c.s['rows'][0]['min']; c.do(('step', 0, 1)); self.assertGreater(c.s['rows'][0]['min'], low); self.assertTrue(c.s['rows'][0]['on'] and c.later.isActive())
             c.do(('need', -1)); c.do(('flag', 0)); c.do(('pin',)); q = QImage(c.width(), c.height(), QImage.Format_ARGB32); q.fill(0); c.render(q); self.assertGreater(np.frombuffer(q.constBits(), np.uint8).reshape(c.height(), c.width(), 4)[..., :3].std(), 5); self.assertEqual([(a, r.getRect(), c.high) for r, a in c.hits if r.left() < 0 or r.right() > panel.WIDE or r.bottom() > c.high], []); c.far = lambda: 50; c.clicked(True); g = c.geometry(); self.assertTrue(c.isVisible() and (g.right() < 700 or g.left() >= 1220 or g.top() >= 700 or g.bottom() < 378), g); c.pin = False; c.far = lambda: 0; c.clicked(); self.assertTrue(c.isVisible()); c.far = lambda: 50; c.clicked(); self.assertFalse(c.isVisible())
+            n = len(asked); c.open(dict(key=2, shop=True, item=it, search=dict(s, need=1), info=None, count=1, tip=(1163, 226, 757, 470), cur=(1717, 749), view=((0, 0, 1920, 1080), 1.), keep=(), expect=True)); self.assertTrue(c.rest); self.assertEqual(len(asked), n); c.do(('again',)); self.assertEqual(len(asked), n + 1); c.shut()
 
     def test_hover(self):
         """The card comes when the mouse rests on an item and goes with the description."""

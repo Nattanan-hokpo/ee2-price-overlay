@@ -129,8 +129,9 @@ class Ground:
                 if old and not old[2] and not name: old[4] += 1; old[5] = now + min(30, .3 * 2 ** old[4]); continue        # behind a health bar, in an explosion: soon again, then less often
                 if old and old[2] and name: continue
                 e = [s, b[2], name, n, 0, now + .3]
-                if old: self.known[next(i for i, k in enumerate(self.known) if k is old)] = e
-                else: self.known.append(e)
+                at = next((i for i, k in enumerate(self.known) if k is old), None)                    # two labels can look like the same old one: the first has taken its place
+                if at is None: self.known.append(e)
+                else: self.known[at] = e
                 if name or len(re.findall(r'[A-Za-z]', t)) > 7: self.fresh.append(f'{t} -> {n} x {name}')
             if len(self.known) > 400: self.known = self.known[-250:]
         return res

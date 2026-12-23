@@ -81,15 +81,15 @@ class Hover(threading.Thread):
         if d is None:
             it = self.reader.title(img, t)
             if it is None:
-                if t['rarity'] in ('unique', 'rare', 'magic'): self.log(f'item: not known: {t["rarity"]} {self.reader.last}')
+                if t['rarity'] in ('unique', 'rare', 'magic', 'normal'): self.log(f'item: not known: {t["rarity"]} {self.reader.last}')
                 self._gone(); return self._keep(k, dict(item=None, pic=pic))
             self.count += 1; d = dict(item=it, search=None, full=False, pic=pic, n=self.count)
         elif d['item'] is None: self._gone(); return True
         self.wk_info(d); W = img.shape[1]; key = d['n']; box = [int(q * s) for q in (max(0, x + 30), y + 6, min(W, x + tw - 30), y + 44)]
-        wanted = d['info'] or trade.CATEGORY.get(d['item']['cls']) and d['item']['rarity'] in ('unique', 'rare', 'magic')
-        if not wanted: self._gone(); return self._keep(k, d)
+        more = trade.gear(d['item']) or d['info'] is None and d['item']['cls'] in trade.SOLD
+        if not d['info'] and not more: self._gone(); return self._keep(k, d)
         self.shown = [key, box, time.monotonic(), r, raw[box[1]:box[3], box[0]:box[2]].copy()]
-        ev = dict(key=key, tip=t['rect'], cur=c, view=(tuple(r), s), keep=((W - 628, 588, 622, 268),) if c[0] > W - 660 else ((14, 130, 640, 640),) if c[0] < 660 else ()); more = d['item']['rarity'] in ('unique', 'rare', 'magic') and bool(trade.CATEGORY.get(d['item']['cls']))
+        ev = dict(key=key, shop=getattr(self.wk, 'title_ok', None) is False, tip=t['rect'], cur=c, view=(tuple(r), s), keep=((W - 628, 588, 622, 268),) if c[0] > W - 660 else ((14, 130, 640, 640),) if c[0] < 660 else ())
         if d['full'] or self.cfg.get('check_delay', 0) < 1: self.tell(dict(ev, item=d['item'], search=d['search'], info=d['info'], count=d.get('count', 1), expect=more))          # the name first, when it is to be quick
         if not d['full']:
             t0 = time.perf_counter(); it = self.reader.body(img, t, d['item']); it['bases'] = self.table['uniques'].get(it['name'], []); d['full'] = True; d['count'] = int(it['props'].get('stack', 1)) or 1
@@ -97,6 +97,8 @@ class Hover(threading.Thread):
             if more: d['search'] = make()
             if d['search']: d['search']['fresh'] = make
             self.log(f'item: {it["rarity"]} {it["name"]} | {it["base"]} | {len(it["mods"])} stats, {sum(m["stat"] is None for m in it["mods"])} unknown, {(time.perf_counter() - t0) * 1e3:.0f} ms')
+            odd = [m['text'] for m in it['mods'] if m['stat'] is None]
+            if odd: self.log('item: lines not known: ' + ' | '.join(odd[:4]))
             self.tell(dict(ev, item=it, search=d['search'], info=d['info'], count=d['count'], expect=more))
         return self._keep(k, d)
 

@@ -25,7 +25,7 @@ EE2 Price Overlay
   - ส่งออกรายการของทั้งหมดเป็นไฟล์ CSV เปิดใน Excel ได้
 
 เช็กราคาตอนชี้ไอเทม
-  ชี้ unique, rare หรือ magic ค้างไว้ 3 วินาที (เปลี่ยนได้ในเมนู ตั้งแต่ขึ้นทันทีถึง 5 วินาที) แล้วโปรแกรมจะอ่านค่าบนไอเทม และค้นของที่ใกล้เคียงในเว็บเทรดทางการให้
+  ชี้อุปกรณ์ชิ้นไหนก็ได้ (unique, rare, magic หรือของขาว) ค้างไว้ 3 วินาที (เปลี่ยนได้ในเมนู ตั้งแต่ขึ้นทันทีถึง 5 วินาที) แล้วโปรแกรมจะอ่านค่าบนไอเทม และค้นของที่ใกล้เคียงในเว็บเทรดทางการให้
   ของที่มีราคากลางอย่าง currency จะขึ้นราคาจาก poe.ninja ทั้งต่อชิ้นและทั้งกอง
   - คลิกที่บรรทัด = เปิดหรือปิดเงื่อนไขนั้น
   - ปุ่ม - + หรือล้อเมาส์ = ปรับค่าที่ต้องการ คลิกที่ตัวเลข = เท่าของชิ้นนี้พอดี หรือค่าใดก็ได้
@@ -36,6 +36,8 @@ EE2 Price Overlay
   ราคาที่ขึ้นเป็นค่ากลางของรายการที่ถูกที่สุด 10 ผู้ขาย เป็นราคาตั้งขาย ไม่ใช่ราคาที่ขายได้จริง
   เว็บเทรดจำกัดจำนวนครั้งที่ค้นได้ (ราว 30 ครั้งต่อ 5 นาที นับรวมกับ Exiled Exchange 2 ถ้าเกินจะถูกพักหลายนาที)
   โปรแกรมจึงเว้นจังหวะให้เอง และการ์ดจะบอกว่าต้องรออีกนานเท่าไร
+  ถ้าชี้หลายชิ้นติดกัน (เกิน 8 ชิ้นใน 5 นาที หรือ 4 ชิ้นตอนเปิดตลาดหรือร้านในเกม) การ์ดจะพักค้นเอง กดปุ่ม "ค้นตลาด" บนการ์ดได้เสมอ
+  ของที่ไม่มีใน poe.ninja แต่ขายกันในตลาด เช่น Inscribed Ultimatum จะค้นจากเว็บเทรดให้ ส่วน skill gem ที่ตัดแล้วกับ quest item ไม่มีราคา
   อยากประหยัดโควตา ปิด "ค้นตลาดให้เองตอนชี้" ในเมนู แล้วกดปุ่มค้นบนการ์ดเฉพาะชิ้นที่อยากรู้
 
 ราคาอัปเดตเอง
@@ -79,7 +81,7 @@ Start
   Right-click the icon       all settings (the menu stays open while you change them), and Quit
 
 Price check
-  Rest the mouse on an item for 3 seconds (0 to 5 in the menu): a card with its price appears, no key needed. For uniques, rares and magic items the program
+  Rest the mouse on an item for 3 seconds (0 to 5 in the menu): a card with its price appears, no key needed. For gear of any rarity the program
   reads the stats from the picture and searches the official trade site for similar ones. Currency and the like show the
   poe.ninja price, each and for the whole stack.
   - Click a line to switch that condition on or off.
@@ -91,7 +93,9 @@ Price check
   - "Pin" keeps the card open even then, a right-click on the card closes it.
   The price is the middle of the ten cheapest sellers: asking prices, not sales. The trade site allows only so many
   searches (about 30 in 5 minutes, together with Exiled Exchange 2; more than that and it stops you for minutes), so the
-  program paces itself and the card says how long to wait. To save them, switch off
+  program paces itself and the card says how long to wait. After 8 items in 5 minutes (4 while the market or a shop of
+  the game is open) it no longer searches by itself; the "Search" button on the card always works. White gear and things
+  poe.ninja does not list, such as Inscribed Ultimatum, are searched as well; cut skill gems and quest items have no price. To save them, switch off
   "Search the market by itself" in the menu and press the search button on the card.
 
 Prices update by themselves

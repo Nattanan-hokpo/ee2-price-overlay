@@ -26,7 +26,7 @@ def _boxes(img):
 def _bar(img, cx, y0, y1, least=38):
     """The frame line of the title bar: one colour from end to end, as far to the left of cx as to the right. -> (x0, x1, y) or None"""
     best = None; W = img.shape[1]
-    for y in range(max(0, y0), max(0, y1)):
+    for y in range(max(0, y0), min(max(0, y1), len(img))):
         row = img[y].astype(np.int16); c = np.median(row[max(0, cx - 50):cx + 50], 0)
         if c.max() < least: continue
         ok = cv2.morphologyEx((np.abs(row - c).max(1) < 34).astype(np.uint8)[None], cv2.MORPH_CLOSE, np.ones((1, 9), np.uint8))[0]
@@ -64,7 +64,10 @@ def find(img):
             if not low or b[2] - b[0] > low[1] - low[0] - 60: continue                 # a title is never as wide as its frame: that is something behind it
             col = colour(img, b)
             if tone(col) == 'story': continue                                        # brown: a line of the story, not the name of a unique
-            two = low[2] - b[3] > 20; n = i + 1 + (two and i + 1 < len(rows) and rows[i + 1][1] < low[2] - 6)
+            two = low[2] - b[3] > 20; r = rarity(col); q = rows[i + 1]
+            if not two and r in ('unique', 'rare') and q[1] - b[3] < 16 and rarity(colour(img, q)) == r:          # what looked like the frame was above the second line of the title
+                low = next((l for y in range(q[3] - 2, q[3] + 30) for l in [_bar(img, cx, y, y + 1, 54)] if l and abs(l[1] - l[0] - bar[1] + bar[0]) < 90), (*low[:2], q[3] + 6)); two = True
+            n = i + 1 + (two and i + 1 < len(rows) and rows[i + 1][1] < low[2] - 6)
             title = [b, (cx - (bar[1] - bar[0]) // 2 + 50, b[3] + 3, cx + (bar[1] - bar[0]) // 2 - 50, low[2] - 3)] if two else [b]
             body, y = [], low[2]
             for q in rows[n:]:
@@ -72,7 +75,7 @@ def find(img):
                 body.append(q); y = q[3]
             if not body: continue
             x0, x1 = min(bar[0], low[0]), max(bar[1], low[1])
-            top = min(bar[2] - 2, max(0, b[1] - 12)); return dict(rect=(x0 - 1, top, x1 - x0 + 3, y + 12 - top), rarity=rarity(col), title=title, lines=[(q, colour(img, q)) for q in map(_no_icon, body)], cx=cx, rgb=col)
+            top = min(bar[2] - 2, max(0, b[1] - 12)); return dict(rect=(x0 - 1, top, x1 - x0 + 3, y + 12 - top), rarity=r, title=title, lines=[(q, colour(img, q)) for q in map(_no_icon, body)], cx=cx, rgb=col)
     return None
 
 
@@ -152,7 +155,12 @@ class Reader:
         if k in ('unique', 'rare') and len(r) == 2:
             it['base'] = self._near(r[1], self.nb) or self._base_in(r[1]); it['name'] = (self._near(r[0], self.nu, .75) if k == 'unique' else r[0]) or r[0]
             if k == 'unique' and not it['base'] and it['name'] in self.uniques: it['base'] = (self.uniques[it['name']] or [None])[0]
-        elif k in ('unique', 'rare', 'magic', 'normal'): it['base'] = self._base_in(r[0]); it['name'] = r[0] if k == 'magic' else it['base']
+        elif k in ('unique', 'rare', 'magic', 'normal'):
+            it['base'] = self._base_in(r[0])
+            if k == 'normal' and it['base'] and len(norm(it['base'])) < .5 * len(norm(r[0])): it['base'] = None          # some other text with the name of an item in it
+            it['name'] = r[0] if k == 'magic' else it['base']
+            if not it['base'] and k in ('unique', 'rare') and t['lines']:                                          # the base was taken for the first line of the description
+                r.append(self.ocr.read([cut(img, t['lines'][0][0], 5, 4)])[0][0].strip()); it['base'] = self._near(r[1], self.nb); it['name'] = (self._near(r[0], self.nu, .75) if k == 'unique' else None) or r[0]
         if not it['base']:
             it['name'] = self.index.find(' '.join(r)) or self.index.find(r[0])
             if not it['name']: return None
@@ -247,5 +255,5 @@ LABELS = {norm(k): v for v, ks in dict(
     quality=('ค่าคุณภาพ', 'Quality'), ar=('ค่าเกราะ', 'Armour'), ev=('อัตราการหลบหลีก', 'Evasion Rating'), es=('โล่พลังงาน', 'Energy Shield'), ward=('วอร์ดอักขระ', 'Runic Ward'), block=('โอกาสบล็อค', 'Block chance'),
     spirit=('พลังวิญญาณ', 'Spirit'), pd=('ความเสียหายกายภาพ', 'Physical Damage'), ed=('ความเสียหายธาตุ', 'Elemental Damage'), fd=('ความเสียหายไฟ', 'Fire Damage'), cd=('ความเสียหายน้ำแข็ง', 'Cold Damage'),
     ld=('ความเสียหายสายฟ้า', 'Lightning Damage'), xd=('ความเสียหายเคออส', 'Chaos Damage'), crit=('โอกาสปะทะคริติคอล', 'Critical Hit Chance'), aps=('จำนวนครั้งการโจมตีต่อวินาที', 'Attacks per Second'),
-    ilvl=('เลเวลไอเทม', 'Item Level'), stack=('ขนาดกอง', 'Stack Size'), gem=('เลเวล', 'Level'), tier=('ระดับศิลานำทาง', 'Waystone Tier'), need=('ต้องการ', 'Requires'),
+    ilvl=('เลเวลไอเทม', 'Item Level'), area=('ด่านเลเวล', 'Area Level'), stack=('ขนาดกอง', 'Stack Size'), gem=('เลเวล', 'Level'), tier=('ระดับศิลานำทาง', 'Waystone Tier'), need=('ต้องการ', 'Requires'),
     corrupted=('มีมลทิน', 'Corrupted', 'มีมลทินคู่', 'Twice Corrupted'), mirrored=('ถูกสะท้อน', 'Mirrored'), sanctified=('พิสุทธิ์', 'Sanctified'), unidentified=('ยังไม่ได้ตรวจสอบ', 'Unidentified')).items() for k in ks}

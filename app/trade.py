@@ -14,6 +14,7 @@ CATEGORY = {'Amulet': 'accessory.amulet', 'Belt': 'accessory.belt', 'Ring': 'acc
             'Staff': 'weapon.staff', 'Two Hand Axe': 'weapon.twoaxe', 'Two Hand Mace': 'weapon.twomace', 'Two Hand Sword': 'weapon.twosword', 'Wand': 'weapon.wand', 'Warstaff': 'weapon.warstaff',
             'Crossbow': 'weapon.crossbow', 'Spear': 'weapon.spear', 'Flail': 'weapon.flail', 'Talisman': 'weapon.talisman', 'Flask': 'flask', 'Charm': 'flask.charm', 'Jewel': 'jewel', 'TowerAugment': 'map.tablet',
             'Map': 'map.waystone', 'Relic': 'sanctum.relic'}
+SOLD = {'MiscMapItem', 'MapFragment', 'PinnacleKey', 'VaultKey', 'BrequelFruit', 'ExpeditionLogbook', 'Incubator', 'AssassinCoin', 'Breachstone'}          # no gear, sold one by one: searched by name when poe.ninja has no price
 ELEMENTS = ('#% to Fire Resistance', '#% to Cold Resistance', '#% to Lightning Resistance')
 LOCAL = dict(weapon=('Attack Speed', 'Physical Damage', 'Fire Damage', 'Cold Damage', 'Lightning Damage', 'Chaos Damage', 'Critical Hit Chance'), armour=('Armour', 'Evasion', 'Energy Shield'))
 MONEY = {'transmute': 'Orb of Transmutation', 'aug': 'Orb of Augmentation', 'chance': 'Orb of Chance', 'alch': 'Orb of Alchemy', 'chaos': 'Chaos Orb', 'vaal': 'Vaal Orb', 'regal': 'Regal Orb', 'exalted': 'Exalted Orb',
@@ -24,6 +25,9 @@ MONEY = {'transmute': 'Orb of Transmutation', 'aug': 'Orb of Augmentation', 'cha
 def money_name(cur):
     """'greater-chaos-orb' -> 'Greater Chaos Orb'"""
     return MONEY.get(cur) or ' '.join(w if w in ('of', 'the') else w.capitalize() for w in cur.split('-'))
+
+
+def gear(it): return it['rarity'] in ('unique', 'rare', 'magic', 'normal') and it['cls'] in CATEGORY
 
 
 # ---- which conditions ------------------------------------------------------------------------------------------
@@ -39,9 +43,12 @@ def _row(key, label, value=None, on=True, ids=(), rng=None, better=1, step=1, **
 
 def plan(it, stats, info=None):
     """it: from tooltip.Reader. stats: stats.StatIndex. info: the entry of a unique on poe.ninja (its 'mods' are the possible rolls).
-    -> dict(rows, need, auto) of the search, None when the item is not searched for (currency, gems, plain items)"""
+    -> dict(rows, need, auto) of the search, None when the item is not searched for (currency, gems)"""
     k, cls = it['rarity'], it['cls']; cat = CATEGORY.get(cls); uniq = k == 'unique'; known = it['identified']
-    if not cat or k not in ('unique', 'rare', 'magic', 'normal'): return None
+    if cls in SOLD:
+        a = it['props'].get('area'); r = [dict(_row('area', 'area', a, prop='area_level', group='misc_filters', own=True), min=a)] if a else []
+        return dict(name=None, base=it['base'], cat=None, unique=False, plain=False, rows=r, flags=[], need=0, auto=True)
+    if not gear(it): return None
     rows, rolls, res = [], (info or {}).get('mods') or {}, []; weapon, armour = cat.startswith('weapon'), cat.startswith('armour') and cls != 'Quiver'; tablet = cls in ('TowerAugment', 'Map')
     for n, m in enumerate(it['mods']):
         if m['stat'] is None: rows.append(_row(f'm{n}', m['text'], on=False, better=0, dead=True)); continue
@@ -67,6 +74,7 @@ def plan(it, stats, info=None):
         elif armour:
             best = max(('ar', 'ev', 'es', 'ward'), key=lambda x: p.get(x, 0))
             if p.get(best): out.append(_row(best, best, p[best], prop=best, own=True))
+        if k == 'normal' and p.get('ilvl'): out.append(dict(_row('ilvl', 'ilvl', p['ilvl'], on=p['ilvl'] >= 75, prop='ilvl', group='type_filters', own=True), min=p['ilvl']))          # what can be made of it
         if any(r.get('prop') for r in out):
             for r in rows:
                 if r.get('kind') == 'explicit' and r.get('ref') and re.fullmatch(r'(#% increased|#|# to #|Adds # to #) (to )?(maximum )?(' + '|'.join(part) + r'|Armour and Evasion|Armour and Energy Shield|Evasion and Energy Shield|Armour, Evasion and Energy Shield)( Rating)?', r['ref']): r['on'] = False
@@ -75,16 +83,16 @@ def plan(it, stats, info=None):
     if uniq and it['name'] and len(it.get('bases', ())) > 1: flags = [_row('base', it['base'], on=True, better=0, own=True)]
     flags.append(_row('corrupted', 'only_corrupted' if it['corrupted'] else 'not_corrupted', on=True, better=0, own=True, want=it['corrupted']))
     if not known: flags.append(_row('unid', 'unidentified', on=True, better=0, own=True))
-    return dict(name=it['name'] if uniq and known else None, base=it['base'], cat=cat, unique=uniq, rows=rows, flags=flags, need=need, auto=k in ('unique', 'rare') or tablet)
+    return dict(name=it['name'] if uniq and known else None, base=it['base'], cat=cat, unique=uniq, plain=k == 'normal', rows=rows, flags=flags, need=need, auto=True)
 
 
 def query(s, status='securable'):
     """The search as the trade site wants it."""
     f = {}; put = lambda g, k, v: f.setdefault(g, {}).setdefault('filters', {}).__setitem__(k, v); on = {r['key'] for r in s['flags'] if r['on']}; q = dict(status=dict(option=status), stats=[dict(type='and', filters=[])])
     if s['name']: q['name'] = s['name']
-    if s['base'] and ('base' in on or s['unique'] and not s['name']): q['type'] = s['base']
+    if s['base'] and ('base' in on or not s['cat'] or s['unique'] and not s['name']): q['type'] = s['base']
     if not s['name'] and 'type' not in q: put('type_filters', 'category', dict(option=s['cat']))
-    if not s['name']: put('type_filters', 'rarity', dict(option='unique' if s['unique'] else 'nonunique'))
+    if not s['name'] and s['cat']: put('type_filters', 'rarity', dict(option='unique' if s['unique'] else 'normal' if s['plain'] else 'nonunique'))
     for r in s['flags']:
         if r['key'] == 'corrupted' and r['on']: put('misc_filters', 'corrupted', dict(option='true' if r['want'] else 'false'))
         if r['key'] == 'unid' and r['on']: put('misc_filters', 'identified', dict(option='false'))
@@ -92,7 +100,7 @@ def query(s, status='securable'):
     for r in s['rows']:
         if not r['on'] or r.get('dead'): continue
         v = dict(option=r['option']) if r.get('option') is not None else {k: r[k] for k in ('min', 'max') if r[k] is not None}
-        if r.get('prop'): put('equipment_filters', r['prop'], v)
+        if r.get('prop'): put(r.get('group', 'equipment_filters'), r['prop'], v)
         else: st.append((r, v))
     if st and s['need'] >= len(st) and all(len(r['ids']) == 1 for r, _ in st): q['stats'][0]['filters'] = [dict(id=r['ids'][0], **(dict(value=v) if v else {})) for r, v in st]
     elif st and s['need'] > 0: q['stats'].append(dict(type='count', value=dict(min=min(s['need'], len(st))), filters=[dict(id=i, **(dict(value=v) if v else {})) for r, v in st for i in r['ids']]))
@@ -150,6 +158,11 @@ class Market(threading.Thread):
         try: self.search.until, self.fetch.until = (float(x) for x in json.load(open(memo)))
         except (OSError, TypeError, ValueError): pass
 
+    def room(self, few=False):
+        """May a search start by itself? Only some in five minutes: the site stops an address for ten minutes that asks too often, and Exiled Exchange 2 with it.
+        few: a shop or the market of the game is open, where one looks at many items that show a price anyway."""
+        now = time.time(); return sum(now - t < 300 for t in list(self.search.own)) < (4 if few else 8)
+
     def ask(self, key, s, status='securable', force=False): self.job = (key, copy.deepcopy(s), status, force); self.go.set()
 
     def cancel(self): self.job = None
@@ -167,7 +180,8 @@ class Market(threading.Thread):
         except urllib.error.HTTPError as e:
             lim.heard(e.headers, e.code in (403, 429))
             if e.code in (403, 429):
-                self.log('trade site: stop until ' + time.strftime('%X', time.localtime(lim.until)) + ' ' + ' '.join(f'{k}={v}' for k, v in e.headers.items() if k.lower().startswith(('x-rate', 'retry', 'server'))))
+                both = max(self.search.until, self.fetch.until); self.search.until = self.fetch.until = both          # the pause is for all of the site
+                n = [sum(time.time() - t < 300 for t in q.own) for q in (self.search, self.fetch)]; self.log(f'trade site: {n[0]} searches and {n[1]} fetches in the last 5 minutes'); self.log('trade site: stop until ' + time.strftime('%X', time.localtime(lim.until)) + ' ' + ' '.join(f'{k}={v}' for k, v in e.headers.items() if k.lower().startswith(('x-rate', 'retry', 'server'))))
                 try: json.dump([self.search.until, self.fetch.until], open(self.memo, 'w'))
                 except (OSError, TypeError): pass
             try: msg = json.loads(e.read())['error']['message']

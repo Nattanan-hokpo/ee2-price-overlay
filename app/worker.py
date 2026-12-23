@@ -78,7 +78,7 @@ class Worker(threading.Thread):
         except Exception: self.log(traceback.format_exc()); self.status = T('failed'); return
         hwnd, errs, shown = None, 0, 0.; self.follow.start(); self.saved = time.time()
         while not self.stop.is_set():
-            wait = .3
+            wait, seen = .3, False
             try:
                 if self.want: self._switch()
                 if self.forget: self.forget = False; self.store.clear(); self.caches.clear(); self.cur = None
@@ -90,7 +90,7 @@ class Worker(threading.Thread):
                 if not self.enabled or win.u.GetForegroundWindow() != hwnd and not (self.preview and win.in_view(hwnd, r)): self.status = T('ready'); self._save(); self._out(None); time.sleep(.25); continue
                 t = time.perf_counter(); f = self.cam.grab(hwnd, r, None, max(shown, t - .06), .25, True)
                 if f is not None:
-                    raw, shown = f; img = raw
+                    raw, shown = f; img = raw; seen = True
                     s = r[3] / H
                     if r[3] != H: img = cv2.resize(img, (round(r[2] / s), H), interpolation=cv2.INTER_AREA if s > 1 else cv2.INTER_CUBIC)
                     cx, cy = win.cursor(); st = self.look(img, ((cx - r[0]) / s, (cy - r[1]) / s), (raw, shown, s, (hwnd, r))); st['rect'], st['scale'] = r, s
@@ -101,7 +101,7 @@ class Worker(threading.Thread):
             except Exception:
                 errs += 1
                 if errs < 4: self.log(traceback.format_exc())
-                hwnd = None; wait = 1; self.cam.failed()
+                if not seen: hwnd = None; wait = 1; self.cam.failed()          # the camera; anything else is no reason to give up the fast one
             self.nudge.wait(wait * self.cfg['slow']); self.nudge.clear()
         self.follow.stop.set(); self.follow.go.set(); self.follow.join(1); self.store.save(); self.cam.close()
 

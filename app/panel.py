@@ -34,7 +34,7 @@ class Panel(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating); self.setMouseTracking(True); self.setWindowTitle('EE2 Price Overlay - item')
         self.look, self.market, self.prices, self.cfg = look, market, prices, cfg; self.key = self.it = self.s = self.ans = self.info = None; self.pin = False; self.hits, self.ops, self.under = [], [], None; self.busy = ''
         self.scale, self.gone, self.near = 1., 0., 1e9; self.later = QTimer(self); self.later.setSingleShot(True); self.later.timeout.connect(self.ask)
-        self.eye = QTimer(self); self.eye.setInterval(50); self.eye.timeout.connect(self.watch); self.raised = None; self.away = False; self.front = (0, True)
+        self.eye = QTimer(self); self.eye.setInterval(50); self.eye.timeout.connect(self.watch); self.raised = None; self.away = self.rest = False; self.front = (0, True)
 
     # ---- what is shown -----------------------------------------------------------------------------------------
     def open(self, d):
@@ -43,8 +43,10 @@ class Panel(QWidget):
         new = d['key'] != self.key or not self.isVisible(); self.it, self.info, self.count = d['item'], d['info'], d['count']; self.gone = 0.
         if new: self.key, self.s, self.ans, self.busy, self.pin = d['key'], None, None, '', False; self.later.stop()
         if d['search'] is not None and self.s is None:
-            self.s = d['search']; self.ans = self.market.look(self.s, self.cfg['trade_status'])
-            if self.ans is None and self.cfg['check_auto'] and self.s['auto']: self.s['relax'] = not self.s.get('touched'); self.ask()
+            self.s = d['search']; self.ans = self.market.look(self.s, self.cfg['trade_status']); self.rest = False
+            if self.ans is None and self.cfg['check_auto'] and self.s['auto']:
+                self.s['relax'] = not self.s.get('touched'); self.rest = not self.market.room(d.get('shop'))
+                if not self.rest: self.ask()
         self.compose(); self.last = d
         if new or d['view'] != self.view:
             self.view = d['view']; r, s = self.view; self.scale = s; room = (WIDE, self.high + (0 if not d['expect'] or self.ans else 70 if self.s else 220)); x, y = spot(d['tip'], d['cur'], room, r[2] / s, r[3] / s, d['keep']); self.at = (x, y)
@@ -175,7 +177,7 @@ class Panel(QWidget):
         if s:
             line = self.busy if self.busy and self.busy != '...' else T('trade_busy') if self.busy else ''
             if not line and a: line = (T('found', f'{a["total"]:,}' + ('+' if a['total'] >= 10000 else '')) if a['total'] else T('found_none')) + (' · ' + T('cheapest', '{} {}'.format(*(lambda q: (q[0], {'Divine Orb': 'div', 'Exalted Orb': 'ex', 'Chaos Orb': 'chaos'}.get(q[1], q[1])))(self.money(best[1])))) if best else '')
-            if not line: line = T('not_yet')
+            if not line: line = T('resting' if self.rest else 'not_yet')
             say(14, y, w - 28, 17, line, 12, DOWN if a and not a['total'] and not self.busy else DIM, elide=True); y += 22; y = self._rows(o, hit, say, wide, button, y)
         if a and a['rows'] and s: y = self._offers(o, say, coin, a, y)
         self.high = y + 8
