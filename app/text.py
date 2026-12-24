@@ -13,8 +13,8 @@ T = {
     'loading': ('กำลังดึงราคาจาก poe.ninja', 'getting prices from poe.ninja'), 'no_prices': ('ดึงราคาไม่ได้ จะลองใหม่เองค่ะ', 'no prices yet, trying again by itself'),
     'icons': ('กำลังโหลดรูปไอเทม เหลือ {} รูป', 'downloading item pictures, {} left'), 'failed': ('เริ่มไม่สำเร็จ ดู logs', 'could not start, see logs'),
     'price_at': ('ราคาเมื่อ {} · รอบหน้า {}', 'prices from {} · next {}'),
-    'show': ('แสดงบนเกม ({})', 'Show on the game ({})'), 'show_ground': ('ราคาของบนพื้น', 'Prices on the ground'), 'show_stash': ('มูลค่าคลัง', 'Stash value'),
-    'show_inventory': ('มูลค่ากระเป๋า', 'Inventory value'), 'show_session': ('กำไรรอบนี้และวันนี้', 'Gain this session and today'), 'show_graph': ('กราฟมูลค่าคลัง', 'Stash value graph'),
+    'show': ('แสดงบนเกม ({})', 'Show on the game ({})'), 'show_ground': ('ราคาของบนพื้น', 'Prices on the ground'), 'show_stash': ('ราคาในคลัง', 'Prices in the stash'), 'card_stash': ('การ์ดมูลค่าคลังทั้งหมด', 'Card: whole stash'), 'card_inv': ('การ์ดมูลค่ากระเป๋า', 'Card: inventory'), 'chip_stash': ('คลัง', 'Stash'), 'chip_inv': ('กระเป๋า', 'Bags'),
+    'show_inventory': ('ราคาในกระเป๋า', 'Prices in the inventory'), 'show_session': ('กำไรรอบนี้และวันนี้', 'Gain this session and today'), 'show_graph': ('กราฟมูลค่าคลัง', 'Stash value graph'),
     'unit': ('หน่วยราคา', 'Currency'), 'unit_div': ('Divine Orb (ต่ำกว่า 0.01 แสดงเป็น Exalted)', 'Divine Orb (below 0.01 as Exalted)'), 'unit_auto': ('เลือกให้ตามมูลค่า', 'Pick by value'),
     'hide_below': ('ซ่อนป้ายที่ถูกกว่า', 'Hide tags below'), 'hide_none': ('ไม่ซ่อน', 'Show all'),
     'speed': ('ความถี่ในการอ่านจอ', 'Screen reading'), 'normal': ('ปกติ', 'Normal'), 'slow': ('ประหยัดเครื่อง', 'Light on the PC'),
@@ -32,11 +32,11 @@ T = {
     'guide': ('<p style="font-size:15px"><b>ทำให้ราคาขึ้นในเกม</b></p><ol><li>รอครั้งแรกสักครู่ โปรแกรมจะโหลดราคาและรูปไอเทมเอง (ราว 13 MB)</li>'
               '<li>ในเกม ไปที่ Options &gt; Graphics แล้วเลือกโหมดหน้าจอเป็น <b>Windowed Fullscreen</b> หรือ Windowed</li>'
               '<li>เปิดคลังแล้ว<b>คลิกดูทีละแท็บ</b> ราคาจะขึ้นเองบนของแต่ละชิ้น แท็บที่เคยเปิดดูแล้วจะรวมอยู่ในมูลค่าคลัง</li></ol>'
-              '<p>เวลาส่องไอเทม การ์ดมูลค่าจะหลบให้เอง ของ rare และของที่ไม่มีราคาใน poe.ninja จะไม่มีป้าย<br>ซ่อนหรือแสดง: <b>{}</b> ในเกม · ตั้งค่า: คลิกขวาที่ไอคอน Divine Orb ข้างนาฬิกา (อาจซ่อนอยู่ใต้ลูกศร ^)</p>',
+              '<p>เวลาส่องไอเทม การ์ดมูลค่าจะหลบให้เอง กด <b>×</b> ที่มุมการ์ดเพื่อปิดการ์ดนั้น ราคาบนของแต่ละชิ้นยังอยู่ ของ rare และของที่ไม่มีราคาใน poe.ninja จะไม่มีป้าย<br>ซ่อนหรือแสดง: <b>{}</b> ในเกม · ตั้งค่า: คลิกขวาที่ไอคอน Divine Orb ข้างนาฬิกา (อาจซ่อนอยู่ใต้ลูกศร ^)</p>',
               '<p style="font-size:15px"><b>How to see prices in the game</b></p><ol><li>Give the first start a moment: prices and item pictures are downloaded (about 13 MB).</li>'
               '<li>In the game, open Options &gt; Graphics and set the display mode to <b>Windowed Fullscreen</b> or Windowed.</li>'
               '<li>Open your stash and <b>click through its tabs once</b>. Prices appear on the items by themselves; every tab you have opened counts towards the total.</li></ol>'
-              '<p>The cards step aside while you look at an item. Rares and anything poe.ninja has no price for get no tag.<br>Hide or show: <b>{}</b> in the game · Settings: right-click the Divine Orb icon next to the clock (it may be under the ^ arrow).</p>'),
+              '<p>The cards step aside while you look at an item. <b>×</b> closes a card, the prices on the items stay. Rares and anything poe.ninja has no price for get no tag.<br>Hide or show: <b>{}</b> in the game · Settings: right-click the Divine Orb icon next to the clock (it may be under the ^ arrow).</p>'),
     'guide_ready': ('พร้อมแล้วค่ะ เปิดคลังในเกมได้เลย', 'Ready. Open your stash in the game.'),
     'bad_fullscreen': ('เกมตั้งเป็น Fullscreen อยู่ ป้ายราคาจะมองไม่เห็นค่ะ เปลี่ยนเป็น Windowed Fullscreen ใน Options > Graphics', 'The game is set to Fullscreen, so prices cannot be seen. Choose Windowed Fullscreen in Options > Graphics.'),
     'bad_language': ('อ่านได้เฉพาะเกมภาษาไทยกับอังกฤษค่ะ ถ้าเกมเป็นภาษาอื่น ราคาจะไม่ขึ้น', 'Only the Thai and the English game can be read. Prices do not show in other languages.'),

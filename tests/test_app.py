@@ -152,7 +152,7 @@ class MainTest(unittest.TestCase):
 
 class MenuTest(unittest.TestCase):
     def setUp(self):
-        from PySide6.QtWidgets import QApplication; self.app = QApplication.instance() or QApplication([]); self.m = main.Menu(); self.addCleanup(self.m.close); self.log = []
+        from PySide6.QtWidgets import QApplication; self.app = QApplication.instance() or QApplication([]); self.m = main.Menu(); self.addCleanup(self.m.close); self.log = []; self.app.processEvents()          # what the windows of earlier tests left behind
 
     def click(self, m, a):
         from PySide6.QtCore import Qt; from PySide6.QtTest import QTest
@@ -170,6 +170,11 @@ class MenuTest(unittest.TestCase):
         self.assertEqual(self.log, [('a', True), ('b', True), ('a', False), 'again']); m.setActiveAction(box[1]); QTest.keyClick(m, Qt.Key_Return); self.assertTrue(m.isVisible()); self.assertEqual(self.log[-1], ('b', False))
         m.setActiveAction(s.menuAction()); self.app.processEvents(); s.popup(QPoint(200, 0)); self.click(s, radio[1]); self.assertTrue(s.isVisible() and m.isVisible()); self.assertEqual([a.isChecked() for a in radio], [False, True]); s.hide()
         self.click(m, end); self.assertFalse(m.isVisible()); self.assertEqual(self.log[-1], 'quit')
+
+    def test_buttons_on_the_game_leave_the_menu_open(self):
+        from PySide6.QtCore import QPoint
+        o, st = HoverTest().cards(); o.update_state(None, {}); m = main.Menu(); m.addAction('a').setCheckable(True); o.raised = lambda: m.raise_(); m.popup(QPoint(0, 0)); self.app.processEvents(); o.update_state(st, o.rates); self.app.processEvents()
+        self.assertTrue(m.isVisible() and o.keys['inv', True].isVisible()); o.cfg['card_inv'] = False; o.arrange(); self.app.processEvents(); self.assertTrue(m.isVisible() and o.keys['inv', False].isVisible()); m.close(); o.update_state(None, {})
 
     def test_guide_and_obstacles(self):
         for lang in ('th', 'en'): text.use(lang); g = main.Guide('Ctrl+X'); self.assertIn('Ctrl+X', g.head.text()); g.show(); g.say('hello'); self.assertEqual(g.state.text(), 'hello'); g.close()
@@ -203,9 +208,41 @@ class HoverTest(unittest.TestCase):
         s = dict(items=[dict(x=20, y=130, w=52, h=52, value=2., approx=False, low=0)], total=5., unpriced=0, top=[], more=(0, 0)); st = dict(rect=(0, 0, 1920, 1080), scale=1., ground=[], stash=dict(s, tabs=[('A', 5., True)], today=0, hist=[], age=0), inv=s)
         def seen():
             q = QImage(1920, 1080, QImage.Format_ARGB32); q.fill(0); o.render(q); a = np.frombuffer(q.constBits(), np.uint8).reshape(1080, 1920, 4)[..., 3]; return bool(a[:, 676:976].any()), bool(a[:, 1018:1254].any()), bool(a[:, :650].any())
-        o.update_state(st, dict(exalted=300, chaos=25)); self.assertEqual((seen(), n, o.eye.isActive()), ((True, True, True), ['front'], True))
+        o.update_state(st, dict(exalted=300, chaos=25)); self.assertEqual((seen(), n, o.eye.isActive()), ((True, True, True), ['front', 'front'], True)); n.pop()          # the picture, then its buttons
         over[0] = True; o.peek(); self.assertEqual((seen(), n), ((False, False, True), ['front', 1])); over[0] = False; o.peek(); self.assertFalse(seen()[0])       # not yet: the mouse may be on its way to the next item
         time.sleep(.2); o.peek(); self.assertTrue(seen()[0]); o.update_state(None, {}); self.assertFalse(o.eye.isActive() or o.isVisible())
+
+    def cards(self, **k):
+        from PySide6.QtWidgets import QApplication
+        self.app = QApplication.instance() or QApplication([]); text.use('en'); o = overlay.Overlay(dict(unit='div', hide_below_ex=0, show_session=True, show_graph=False)); s = dict(items=[], total=5., unpriced=0, top=[], more=(0, 0))
+        st = dict(rect=(0, 0, 1920, 1080), scale=1., ground=[], stash=dict(s, tabs=[('A', 5., True)], today=0, hist=[], age=0), inv=s, session=(1., 9000), bags=True, left='stash', window=False, list=False); st.update(k); o.update_state(st, dict(exalted=300, chaos=25)); return o, st
+
+    def test_cards_make_room(self):
+        """A shop, a window in the middle, the list of all tabs: the cards are not on top of them, and their short forms stay inside the panels."""
+        see = lambda o: (o.seats(), {k for k, x in o.keys.items() if x.isVisible()}); both = {'stash': (676, 108), 'inv': (1018, 108)}
+        o, st = self.cards(); self.assertEqual(see(o), (both, {('stash', True), ('inv', True)}))
+        o.update_state(dict(st, window=True), o.rates); self.assertEqual(see(o), ({}, {('stash', False), ('inv', False)}))
+        a, b = (o.keys[k, False].geometry() for k in ('stash', 'inv')); self.assertTrue(a.right() < 650 and 765 < a.top() < a.bottom() < 850 and 1385 + o.session_width() < b.left() < b.right() < 1905 and 860 < b.top() < b.bottom() < 896, (a, b))
+        o.update_state(dict(st, list=True), o.rates); self.assertEqual(see(o), ({'stash': (868, 108)}, {('stash', True), ('inv', False)})); o.switch('inv', True); self.assertEqual(see(o), ({'inv': (1018, 108)}, {('stash', False), ('inv', True)}))
+        o.update_state(dict(st, stash=None, left='other'), o.rates); self.assertEqual(see(o), ({}, {('inv', False)})); o.switch('inv', True); self.assertEqual(see(o), ({'inv': (1018, 108)}, {('inv', True)}))
+        o.switch('inv', False); self.assertEqual(see(o)[0], {}); self.assertNotIn('card_inv', o.cfg); o.update_state(dict(st, stash=None, left='?'), o.rates); self.assertEqual(see(o), ({}, set())); o.update_state(st, o.rates); self.assertEqual(see(o)[0], both)
+        o.update_state(dict(st, rect=(0, 0, 2560, 1080), list=True), o.rates); self.assertEqual(len(o.seats()), 2); o.update_state(None, {}); self.assertFalse(any(x.isVisible() for x in o.keys.values()))
+
+    def test_one_card_is_closed(self):
+        from PySide6.QtTest import QTest; from PySide6.QtCore import Qt
+        o, st = self.cards(); saved = []; o.save = lambda k, v: (saved.append((k, v)), o.cfg.update({k: v})); QTest.mouseClick(o.keys['stash', True], Qt.LeftButton); self.assertEqual((saved, list(o.seats())), ([('card_stash', False)], ['inv']))
+        self.assertTrue(o.keys['stash', False].isVisible()); o.update_state(st, o.rates); self.assertEqual(list(o.seats()), ['inv']); self.assertIsNotNone(o.st['stash'])          # the prices on the items are still drawn
+        QTest.mouseClick(o.keys['stash', False], Qt.LeftButton); self.assertEqual((saved[-1], len(o.seats())), (('card_stash', True), 2)); o.update_state(None, {})
+
+    def test_card_under_the_mouse(self):
+        o, st = self.cards(); o.fade(800, 150, 10.); self.assertFalse(o.faint); o.fade(800, 150, 10.1); self.assertFalse(o.faint); o.fade(800, 150, 10.2); self.assertEqual(o.faint, {'stash'}); o.fade(700, 900, 10.3); self.assertTrue(o.faint)
+        o.fade(700, 900, 10.6); self.assertFalse(o.faint); o.fade(960, 120, 11.); o.fade(960, 120, 12.); self.assertFalse(o.faint); o.update_state(None, {})          # the cross can be reached
+
+    def test_window_and_list(self):
+        import panels
+        w = self.worker(); P = w.scan.panels = panels.Panels(); im = w.frame[0].copy(); c = next(p for x, _, p in P.lm['stash'] if x == 612); self.assertFalse(w._window(im) or P.tab_list(im)); im[104:134, 976:1010] = c[..., None]
+        self.assertFalse(w._window(im)); w.mid = (0., False); self.assertTrue(w._window(im) and w._window(im)); self.assertFalse(w._window(w.frame[0]))          # looks again after a moment, sees at once that it is closed
+        x, y, p = P.lock; im[y:y + p.shape[0], x:x + p.shape[1]] = p[..., None]; self.assertTrue(P.tab_list(im)); im[y:y + 14, x:x + p.shape[1]] = 0; self.assertTrue(P.tab_list(im))
 
 
 class FollowTest(unittest.TestCase):

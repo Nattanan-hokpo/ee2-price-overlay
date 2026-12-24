@@ -31,7 +31,7 @@ class Worker(threading.Thread):
         self.stop, self.reload = threading.Event(), threading.Event(); self.status = T('starting'); self.want = None; self.prices = None; self.forget = False; self.book_version = -1; self.now = False
         self.caches, self.inv_cache, self.cur, self.settle, self.last = {}, {}, None, 0, None; self.enabled = True
         self.title_ok = None; self.store = None; self.ms = 0; self.logged = set(); self.cam = Camera(log); self.follow = Follower(self.cam, log)
-        self.frame, self.tip, self.nudge, self.preview = None, False, threading.Event(), False
+        self.frame, self.tip, self.nudge, self.preview, self.mid = None, False, threading.Event(), False, (0., False)
 
     # ---- prices ------------------------------------------------------------------------------------------------
     def value(self, items):
@@ -127,9 +127,11 @@ class Worker(threading.Thread):
     def look(self, img, cur, src=None):
         """img: the game at a height of 1080. src: (original picture, its moment, scale, (window, client area)) for the labels on the ground."""
         W = img.shape[1]; P = self.scan.panels; st = dict(stash=None, inv=None, ground=[])
-        so = P.is_open(img, 'stash'); io = P.is_open(img, 'inv'); self.frame = (img, so, io); self.tip = self.over_item(cur)
-        if so and self.cfg['show_stash']: st['stash'] = self._stash(img, cur, so == 2)
-        if not so: self.cur = None; self.title_ok = None
+        so = P.is_open(img, 'stash'); io = P.is_open(img, 'inv'); self.frame = (img, so, io)
+        if so: self._title(img, so == 2)
+        else: self.cur = None; self.title_ok = None
+        self.tip = self.over_item(cur); st.update(bags=bool(io), left='' if not so else '?' if self.title_ok is None else 'stash' if self.title_ok else 'other', window=bool(so or io) and self._window(img), list=bool(so and self.title_ok) and P.tab_list(img))
+        if so and self.cfg['show_stash']: st['stash'] = self._stash(img, cur)
         if io and self.cfg['show_inventory']: st['inv'] = self._inv(img, cur, W)
         if self.cfg['show_ground'] and not (so and io) and not self.tip:              # the words of a tooltip are no labels
             x0, x1, y0, y1 = 668 if so else 0, W - 665 if io else W, 40, 880; raw, t, s, view = src or (img, 0., 1., (0, (0, 0, W, H))); sure = [(q[0] / s - x0, q[1] / s - y0, q[2] / s, q[3] / s, *q[4:]) for q in self.follow.known(t)]
@@ -142,12 +144,20 @@ class Worker(threading.Thread):
         if self.cfg['show_session'] and self.store.base_inv is not None: st['session'] = (self.store.gain(self.value), time.time() - self.store.start)
         return st
 
-    def _stash(self, img, cur, header):
-        P = self.scan.panels
+    def _window(self, img):
+        """Has the game opened a window in the middle (shop, currency exchange, price of a sale)? Looks 4 times a second."""
+        now = time.monotonic(); P = self.scan.panels
+        if P.at or now - self.mid[0] > .25: self.mid = (now, P.dialog(img))
+        return self.mid[1]
+
+    def _title(self, img, header):
         if self.title_ok is None:
-            if not header: return None                                          # a tooltip hides the title: wait until it can be read
+            if not header: return                                               # a tooltip hides the title: wait until it can be read
             t = names.norm(self.ocr.read([img[60:87, 236:428]])[0][0]); n = names.difflib.SequenceMatcher
             sim = lambda l: max(n(None, t, names.norm(x)).ratio() for x in l); a = sim(STASH_TITLES); self.title_ok = a > .7 and a > sim(OTHER_TITLES); self.log(f'panel title "{t}" stash={self.title_ok}')
+
+    def _stash(self, img, cur):
+        P = self.scan.panels
         if not self.title_ok: return None                                       # vendor, guild stash, ...
         r = P.active_tab(img); tip = 5 < cur[0] < 655 and 125 < cur[1] < 765
         if r is not None and tip and self.cur and not self.store.known(cv2.cvtColor(img[98:117, r[0]:r[1]], cv2.COLOR_BGR2GRAY)): r = None     # strip partly hidden

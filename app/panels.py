@@ -19,6 +19,7 @@ class Panels:
         z = np.load(LM); self.lm = {}
         for k in z.files:
             side, x, y = k.split(':'); self.lm.setdefault(side, []).append((int(x), int(y), z[k]))
+        self.lock = self.lm.pop('list')[0]; self.at = None
 
     def _hits(self, gray, key, y0=0):
         W = gray.shape[1]; n = 0
@@ -32,9 +33,10 @@ class Panels:
     def dialog(self, img, tip=(0, 0, 0, 0)):
         """Is a window open in the middle, such as an NPC's shop or the one for the price of an item to sell? It has the same red cross as the panels, and
         everything behind it is darker. tip: the description on the screen (x, y, w, h), which darkens what it covers as well."""
-        W = img.shape[1]; x = next(p for a, _, p in self.lm['stash'] if a == 612)[5:27, 5:27]; q = cv2.cvtColor(img[150:760, 700:max(730, W - 500)], cv2.COLOR_BGR2GRAY)
-        if cv2.matchTemplate(q, x, cv2.TM_CCOEFF_NORMED).max() > .8: return True
-        light = []
+        W = img.shape[1]; x = next(p for a, _, p in self.lm['stash'] if a == 612)[5:27, 5:27]; light = []; at = self.at
+        for a in ([(at[0] - 3, at[1] - 3, 28, 28)] if at else []) + [(690, 85, max(30, W - 1190), 675)]:          # first where it was a moment ago
+            r = cv2.minMaxLoc(cv2.matchTemplate(cv2.cvtColor(img[a[1]:a[1] + a[3], a[0]:a[0] + a[2]], cv2.COLOR_BGR2GRAY), x, cv2.TM_CCOEFF_NORMED)); self.at = (a[0] + r[3][0], a[1] + r[3][1]) if r[1] > .8 else None
+            if r[1] > .8: return True
         for k, L in self.lm.items():
             for x, y, p in L:
                 X = x if k.startswith('stash') else W + x; h, w = p.shape
@@ -42,6 +44,11 @@ class Panels:
                 g = cv2.cvtColor(img[max(0, y - 1):y + h + 1, X - 1:X + w + 1], cv2.COLOR_BGR2GRAY); m, _, at, _ = [cv2.minMaxLoc(cv2.matchTemplate(g, p, cv2.TM_CCOEFF_NORMED))[n] for n in (1, 0, 3, 2)]
                 if m > .75: light.append(float(g[at[1]:at[1] + h, at[0]:at[0] + w].std() / (p.std() + 1e-3)))
         return len(light) > 1 and float(np.median(light)) < .7
+
+    def tab_list(self, img):
+        """Is the list of all tabs open, to the right of the stash? It has a lock above it. The lower part alone counts as well: the shackle moves."""
+        x, y, p = self.lock; g = cv2.cvtColor(img[y - 3:y + p.shape[0] + 3, x - 3:x + p.shape[1] + 3], cv2.COLOR_BGR2GRAY)
+        return any(cv2.matchTemplate(g, q, cv2.TM_CCOEFF_NORMED).max() > .75 for q in (p, p[14:]))
 
     def is_open(self, img, side):
         """-> 2: the header is visible, 1: open but a tooltip hides the header, 0: closed. Any two landmarks count."""

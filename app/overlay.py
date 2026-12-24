@@ -94,10 +94,53 @@ class Tags(Glass):
         p.end()
 
 
+class Key(QWidget):
+    """A small button on the game: the cross of a card, or the short form of a closed card. A click on it does not reach the game, and the game keeps the keyboard."""
+    def __init__(self, look, side, cross):
+        super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating); self.setCursor(Qt.PointingHandCursor); self.setWindowTitle('EE2 Price Overlay - button')
+        self.look, self.side, self.cross, self.lit, self.value, self.shown = look, side, cross, False, 0., None
+
+    def put(self, r, value=0.):
+        """r: (x, y, w, h) at a height of 1080, or None to take it away. -> did it appear?"""
+        if r is None: self.lit = False; self.hide(); return False
+        o, s = self.look.st['rect'], self.look.st['scale']; g = QRect(round(o[0] + r[0] * s), round(o[1] + r[1] * s), round(r[2] * s), round(r[3] * s)); new = not self.isVisible(); k = value, self.look.cfg['unit']
+        if g != self.geometry(): self.setGeometry(g)
+        if new: self.show()
+        if k != self.shown: self.shown = k; self.value = value; self.update()
+        return new
+
+    def enterEvent(self, _): self.lit = True; self.update()
+    def leaveEvent(self, _): self.lit = False; self.update()
+
+    def mousePressEvent(self, e): e.accept()
+
+    mouseDoubleClickEvent = mousePressEvent
+
+    def mouseReleaseEvent(self, e):
+        """Not before the button is up: otherwise this window is gone and the game gets the rest of the click."""
+        e.accept()
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()): self.look.switch(self.side, not self.cross)
+
+    def paintEvent(self, _):
+        if not self.look.st: return
+        p = QPainter(self); p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing); s = self.look.st['scale']; p.scale(s, s); w, h = self.width() / s, self.height() / s
+        p.setPen(Qt.NoPen); p.setBrush(QColor(60, 63, 68, 240) if self.lit else CARD); p.drawRoundedRect(QRectF(0, 0, w, h), 2, 2); c = GOLD if self.lit else DIM; p.setPen(QPen(c, 1.6))
+        if self.cross: a = 6.5; p.drawLine(QPointF(a, a), QPointF(w - a, h - a)); p.drawLine(QPointF(w - a, a), QPointF(a, h - a))
+        else:
+            self.look.text(p, 8, 0, w, h, T('chip_' + self.side), 12.5, INK if self.lit else DIM); self.look.price(p, w - 20, h / 2, self.value, 12.5)
+            q = QPainterPath(); q.moveTo(w - 14, h / 2 - 2.5); q.lineTo(w - 6, h / 2 - 2.5); q.lineTo(w - 10, h / 2 + 3); q.closeSubpath(); p.fillPath(q, c)
+        p.end()
+
+
 class Overlay(Glass):
+    WIDE = dict(stash=300, inv=236)
+    LIST = 868                                                                 # the list of all tabs ends left of this
+
     def __init__(self, cfg):
         super().__init__(); self.cfg, self.st, self.rates, self.img = cfg, None, {}, {}
         self.probe, self.nudge, self.hold = None, None, lambda: False          # is the mouse on an item? / look at the game now / is the price check open?
+        self.keys = {(side, cross): Key(self, side, cross) for side in ('stash', 'inv') for cross in (True, False)}; self.force, self.why, self.tall, self.faint, self.near = set(), None, dict(stash=770, inv=98), set(), {}; self.save = lambda k, v: self.cfg.update({k: v})
         self.tucked, self.hot = False, 0; self.eye = QTimer(self); self.eye.setInterval(25); self.eye.timeout.connect(self.peek)
 
     def peek(self):
@@ -108,20 +151,68 @@ class Overlay(Glass):
         if self.hold() or self.probe(((cx - x) / s, (cy - y) / s)): self.hot = now; tuck = True
         else: tuck = self.tucked and now - self.hot < .15           # between two items the cards would only flicker
         if tuck != self.tucked:
-            self.tucked = tuck; self.update()
+            self.tucked = tuck; self.update(); self.arrange()
             if self.nudge: self.nudge()
+        self.fade((cx - x) / s, (cy - y) / s, now)
+
+    # ---- where the cards are -------------------------------------------------------------------------------------
+    def closed(self, side):
+        """Has the player closed this card? / Does the game show something that it would cover?"""
+        st = self.st; return not self.cfg.get('card_' + side, True), bool(st.get('window') or side == 'inv' and st.get('left') in ('other', '?'))
+
+    def seats(self):
+        """-> {side: (x, y)} of the cards that are shown now"""
+        st = self.st; W = self.width() / st['scale']; out = {}
+        for side, x in (('stash', self.LIST if st.get('list') else 676), ('inv', W - 902)):
+            s = st[side]
+            if s and (side == 'inv' or s['tabs'] or s.get('quad')) and (side in self.force or not any(self.closed(side))): out[side] = (x, 108)
+        if len(out) == 2 and out['stash'][0] + self.WIDE['stash'] + 6 > out['inv'][0]: del out['stash' if 'inv' in self.force else 'inv']          # the list of the tabs leaves room for one
+        return out
+
+    def switch(self, side, on):
+        """The cross of a card, or the short form of a closed one, was clicked."""
+        off, covers = self.closed(side)
+        if on:
+            self.force = {side}
+            if off: self.save('card_' + side, True)
+        else:
+            self.force.discard(side)
+            if not covers: self.save('card_' + side, False)
+        self.update(); self.arrange()
+
+    def arrange(self):
+        """Put the buttons where they belong. A closed card leaves its total in an empty strip of its panel."""
+        st = self.st; at = self.seats() if st and not self.tucked else {}; new = False
+        for side in ('stash', 'inv'):
+            s = st and st[side]; q = at.get(side); new |= self.keys[side, True].put(q and (q[0] + self.WIDE[side] - 27, q[1] + 6, 21, 21))
+            if not s or q or self.tucked or st.get('left') == '?' or side == 'stash' and not s['tabs']: self.keys[side, False].put(None); continue
+            w = QFontMetricsF(self.font(12.5)).horizontalAdvance(T('chip_' + side)) + QFontMetricsF(self.font(12.5, True)).horizontalAdvance(self.money(s['total'])[0]) + 58
+            new |= self.keys[side, False].put((648 - w, 806, w, 24) if side == 'stash' else (self.width() / st['scale'] - 535 + (self.session_width() + 6 if st.get('session') else 0), 868, w, 24), s['total'])
+        if new and self.raised: self.raised()
+
+    def fade(self, x, y, now):
+        """The mouse rests on a card: the player wants what is behind it, so the card becomes a shadow. Not near its cross."""
+        old = set(self.faint)
+        for side, (a, b) in (self.seats() if not self.tucked else {}).items():
+            w, h = self.WIDE[side], self.tall[side]
+            if a <= x < a + w and b <= y < b + h and not (x > a + w - 48 and y < b + 44):
+                t = self.near.get(side, (now, now))[0]; self.near[side] = (t, now)
+                if now - t > .15: self.faint.add(side)
+            elif side in self.near and now - self.near[side][1] > .2: del self.near[side]; self.faint.discard(side)
+        if self.faint != old: self.update()
 
     def update_state(self, st, rates):
         self.rates = rates; empty = st is None or not (st['stash'] or st['inv'])
         if empty:
-            self.st = None; self.tucked = False; self.eye.stop()
+            self.st = None; self.tucked = False; self.eye.stop(); self.force.clear(); self.faint.clear(); self.arrange()
             if self.isVisible(): self.hide()
             return
-        self.st = st
+        self.st = st; why = tuple(st.get(k) for k in ('window', 'left', 'list'))
+        if why != self.why: self.why = why; self.force.clear()                 # something else is open now
         if self.probe:
             if not self.eye.isActive(): self.eye.start()
             self.peek()
-        self.cover(st['rect']); self.update()
+        self.cover(st['rect']); self.update(); self.arrange()
 
     # ---- helpers -----------------------------------------------------------------------------------------------
     def icon(self, rel):
@@ -180,9 +271,10 @@ class Overlay(Glass):
                 if mark == 16: self.pill(p, 0, i['y'] + i['h'] * .81, i['h'] * .225, i['value'], 9.6, i['approx'], mid)          # a tier ends just above: thin tag on the edge below it
                 else: self.pill(p, 0, i['y'] + i['h'] - 15.5 - mark, 14.5, i['value'], 10.5, i['approx'], mid)          # tablets: above the uses left
         if self.tucked: p.end(); return                                         # the game explains an item: nothing on top of that
-        if st['stash'] and (st['stash']['tabs'] or st['stash'].get('quad')): self.stash_card(p, 676, 108, st['stash'])
-        if st['inv']: self.inv_card(p, W - 666 - 236, 108, st['inv'])
-        if st.get('session') and (st['stash'] or st['inv']): self.session(p, W, *st['session'])
+        for side, (x, y) in self.seats().items():
+            p.setOpacity(.1 if side in self.faint else 1.); (self.stash_card if side == 'stash' else self.inv_card)(p, x, y, st[side])
+        p.setOpacity(1.)
+        if st.get('session') and st.get('bags', True): self.session(p, W, *st['session'])
         p.end()
 
     def card(self, p, x, y, w, h):
@@ -252,7 +344,7 @@ class Overlay(Glass):
         left = room - 21 * (len(show) + (len(show) < len(tabs))); n = max(0, min(len(s['top']), int((left - 44) // 29)))
         if n < len(s['top']): s = dict(s, top=s['top'][:n], more=(s['more'][0] + len(s['top']) - n, s['more'][1] + sum(q[2] for q in s['top'][n:])))
         h = fixed + 21 * (len(show) + (len(show) < len(tabs))) + (22 + 29 * len(s['top']) + (22 if s['more'][0] else 0) if s['top'] else 0)
-        self.card(p, x, y, w, h); sub = self._other(s['total']) + (f' · {T("today")} {self.signed(s["today"])}' if self.cfg['show_session'] else '')
+        self.card(p, x, y, w, h); self.tall['stash'] = h; sub = self._other(s['total']) + (f' · {T("today")} {self.signed(s["today"])}' if self.cfg['show_session'] else '')
         self.headline(p, x, y, w, T('stash_total'), s['total'], sub); y += 94
         if old: self.text(p, x + 14, y - 4, w - 28, 18, T('old', span(s['age'])), 12, DOWN); y += 18
         if g: self.graph(p, x + 14, y, w - 28, 40, g); y += 62
@@ -269,13 +361,18 @@ class Overlay(Glass):
         if s['top']: self.rows(p, x, y + 8, w, s, T('top'))
 
     def inv_card(self, p, x, y, s):
-        w = 236; h = 98 + (22 + 29 * len(s['top']) + (22 if s['more'][0] else 0) + 6 if s['top'] else 0); self.card(p, x, y, w, h)
+        w = 236; h = 98 + (22 + 29 * len(s['top']) + (22 if s['more'][0] else 0) + 6 if s['top'] else 0); self.card(p, x, y, w, h); self.tall['inv'] = h
         self.headline(p, x, y, w, T('inv_total'), s['total'], self._other(s['total']) + (' · ' + T('no_price_slots', s['unpriced']) if s['unpriced'] else ''))
         if s['top']: self.rows(p, x, y + 98, w, s, T('inv_items'))
 
+    def _session(self, gain, sec):
+        t, ic = self.money(abs(gain)); m = int(sec // 60); return ('-' if gain < -1e-6 else '+') + t, ic, T('hour', m // 60, m % 60) if m >= 60 else T('min', m)
+
+    def session_width(self):
+        t, _, tm = self._session(*self.st['session']); a = lambda px, s, b=False: QFontMetricsF(self.font(px, b)).horizontalAdvance(s); return round(a(12.5, T('session')) + a(13, t, True) + a(12.5, tm) + 62)
+
     def session(self, p, W, gain, sec):
-        t, ic = self.money(abs(gain)); t = ('-' if gain < -1e-6 else '+') + t; m = int(sec // 60); tm = T('hour', m // 60, m % 60) if m >= 60 else T('min', m)
-        x, y, w, h = W - 535, 868, 236, 24; p.setPen(Qt.NoPen); p.setBrush(PILL); p.drawRoundedRect(QRectF(x, y, w, h), 2, 2)
+        t, ic, tm = self._session(gain, sec); x, y, w, h = W - 535, 868, self.session_width(), 24; p.setPen(Qt.NoPen); p.setBrush(PILL); p.drawRoundedRect(QRectF(x, y, w, h), 2, 2)
         f = self.font(12.5); a = QFontMetricsF(f).horizontalAdvance(T('session')) + 16
         self.text(p, x + 8, y, 90, h, T('session'), 12.5, DIM); f = self.font(13, True); tw = QFontMetricsF(f).horizontalAdvance(t)
         self.text(p, x + a, y, tw + 4, h, t, 13, DOWN if gain < -1e-6 else GOLD if gain >= 1 else INK, True); im = self.icon(ic)

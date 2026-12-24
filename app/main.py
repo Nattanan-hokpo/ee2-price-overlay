@@ -19,7 +19,7 @@ from worker import Worker
 NAME = 'EE2 Price Overlay'
 CFG = os.path.join(ROOT, 'config.json')
 DEFAULTS = dict(league='auto', language='auto', ee2_dir='auto', unit='div', show_ground=True, show_stash=True, show_inventory=True, show_session=True,
-                show_graph=True, hide_below_ex=0, refresh_minutes=15, slow=1.0, hotkey='Ctrl+Shift+E', check_updates=True,
+                show_graph=True, card_stash=True, card_inv=True, hide_below_ex=0, refresh_minutes=15, slow=1.0, hotkey='Ctrl+Shift+E', check_updates=True,
                 show_check=True, check_auto=True, check_delay=3, trade_status='securable')
 LIMITS = dict(refresh_minutes=(5, 1440), check_delay=(0, 30), slow=(.5, 10), hide_below_ex=(0, 1e9))
 
@@ -220,7 +220,7 @@ def main():
     def setv(k, v):
         cfg[k] = run[k] = v; save_cfg(cfg)
         if k == 'refresh_minutes': wk.wake()
-        wk.nudge.set(); ov.update()                          # the change is seen at once
+        wk.nudge.set(); ov.update(); ov.arrange()            # the change is seen at once
 
     def choice(title, key, opts, fn=None):
         sub = menu.sub(title); grp = QActionGroup(sub)
@@ -230,9 +230,13 @@ def main():
     head = menu.addAction('...'); head.setEnabled(False)
     get = menu.addAction(''); get.setVisible(False); get.triggered.connect(lambda: webbrowser.open(f'https://github.com/{REPO}/releases/latest')); menu.addSeparator()
     act_on = QAction(T('show', cfg['hotkey']), menu, checkable=True, checked=True); act_on.triggered.connect(lambda c: (setattr(wk, 'enabled', c), wk.nudge.set())); menu.addAction(act_on)
-    for k in ('show_check', 'show_ground', 'show_stash', 'show_inventory', 'show_session', 'show_graph'):
-        a = QAction(T(k), menu, checkable=True, checked=cfg[k]); a.triggered.connect(lambda c, k=k: setv(k, c)); menu.addAction(a)
-    menu.addSeparator()
+    acts = {}
+    for k in ('show_check', 'show_ground', 'show_stash', 'show_inventory', '', 'card_stash', 'card_inv', 'show_session', 'show_graph', ''):          # prices on the items / everything that can be closed without losing them
+        if not k: menu.addSeparator(); continue
+        a = acts[k] = QAction(T(k), menu, checkable=True, checked=cfg[k]); a.triggered.connect(lambda c, k=k: setv(k, c)); menu.addAction(a)
+
+    def closed(k, v): setv(k, v); acts[k].setChecked(v)          # with the buttons on the game
+    ov.save = closed
     cm = choice(T('check'), 'trade_status', (('securable', T('securable')), ('available', T('available')), ('any', T('offline')))); cm.insertSeparator(cm.actions()[0])
     a = QAction(T('check_auto'), cm, checkable=True, checked=cfg['check_auto']); a.triggered.connect(lambda c: setv('check_auto', c)); cm.insertAction(cm.actions()[0], a)
     choice(T('check_delay'), 'check_delay', [(0, T('at_once'))] + [(n, T('sec', n)) for n in (1, 2, 3, 4, 5)])
@@ -282,7 +286,7 @@ def main():
 
     def preview(on): wk.preview = on; wk.nudge.set()          # the game stays covered with prices while the menu is open, so every change can be seen
     menu.aboutToShow.connect(lambda: preview(True)); menu.aboutToHide.connect(lambda: preview(False))
-    ov.raised = tags.raised = card.raised = lambda: [m.raise_() for m in [card, menu] + menu.findChildren(QMenu) if m.isVisible()]
+    ov.raised = tags.raised = card.raised = lambda: [m.raise_() for m in [*ov.keys.values(), card, menu] + menu.findChildren(QMenu) if m.isVisible()]
 
     bye = win.quit_event()
 

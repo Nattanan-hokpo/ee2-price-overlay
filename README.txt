@@ -22,6 +22,10 @@ EE2 Price Overlay
   - กราฟมูลค่าคลังย้อนหลัง กำไรวันนี้ และกำไรรอบนี้
   - มูลค่ากระเป๋า
   - เวลาส่องไอเทม การ์ดมูลค่าจะหลบให้เอง
+  - เวลาเปิดร้านค้า หน้าแลกเปลี่ยนเงิน หรือหน้าต่างกลางจอ การ์ดจะหลบไปเหลือเป็นปุ่มเล็กในช่องว่างของคลังและกระเป๋า
+    ถ้ากางรายการแท็บข้างคลังอยู่ การ์ดคลังจะเลื่อนไปทางขวาแทน
+  - วางเมาส์บนการ์ด การ์ดจะจางให้เห็นของข้างหลัง
+  - กด × ที่มุมการ์ดเพื่อปิดการ์ดนั้น ราคาบนของแต่ละชิ้นยังอยู่ กดปุ่มเล็กเพื่อเปิดกลับ หรือเปิดปิดในเมนูก็ได้
   - ส่งออกรายการของทั้งหมดเป็นไฟล์ CSV เปิดใน Excel ได้
 
 เช็กราคาตอนชี้ไอเทม
@@ -106,7 +110,10 @@ Prices update by themselves
 
 Good to know
   - "~" marks an estimate: uniques and tablets are counted as their cheapest version.
-  - The value cards step aside while you look at an item.
+  - The value cards step aside while you look at an item, and while a shop, the currency exchange or another window is open in
+    the middle. What is left is a small button with the total, in an empty strip of the stash and the inventory. With the list
+    of all tabs open, the stash card moves to the right of it. Rest the mouse on a card to see through it.
+  - The × of a card closes it; the prices on the items stay. The small button or the menu brings it back.
   - The tags in the stash and on the ground use poe.ninja, so rares and waystones have none: point at them instead.
   - The total covers the tabs you have opened. Scroll through a gem tab once. Quad tabs and the guild stash are not read.
   - Works with the Thai and the English game. Tried in the real game only in Thai at 1920x1080.
