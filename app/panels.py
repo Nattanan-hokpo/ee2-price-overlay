@@ -45,6 +45,36 @@ class Panels:
                 if m > .75: light.append(float(g[at[1]:at[1] + h, at[0]:at[0] + w].std() / (p.std() + 1e-3)))
         return len(light) > 1 and float(np.median(light)) < .7
 
+    def offer(self, img):
+        """The slots of the window whose red cross was just found (self.at): the rewards of a ritual, or the goods of an NPC.
+        -> (x0, y0, rows, is it a ritual?) or None: such a window has no slots, as the currency exchange."""
+        if not self.at: return None
+        X, Y = self.at[0] - 645, self.at[1] + 60; g = cv2.cvtColor(img[Y:min(Y + 800, 960), X:X + 660], cv2.COLOR_BGR2GRAY)
+        x = self._phase(self._ridge(g, 1), np.arange(10, 20.5, .5), 1, 11); xs = np.round(x + np.arange(1, 12) * CELL).astype(int); seen = self._ridge(g, 1)[:, xs] > 3
+        y = self._phase(self._ridge(g[:, xs[0]:xs[-1]], 0).T, np.arange(8, 8 + CELL, .5), 0, int((len(g) - 62) // CELL)); best = n = 0
+        for i, q in enumerate(np.arange(y, len(g) - CELL, CELL)):                        # the longest run of rows with their lines
+            n = n + 1 if seen[int(q) + 4:int(q + CELL) - 4].mean() > .5 else 0
+            if n > best: best, top = n, y + (i - n + 1) * CELL
+        return (X + float(x) + .75, Y + float(top) + .75, best, bool(top > 40)) if best > 3 else None          # .75: from the line to the slot
+
+    @staticmethod
+    def _ridge(g, axis):
+        """How much brighter than its surroundings is every point, looking across lines that run down (axis 1) or to the right (0)?"""
+        return cv2.dilate(g, np.ones((1, 3) if axis else (3, 1), np.uint8)).astype(np.int16) - cv2.max(np.roll(g, 7, axis), np.roll(g, -7, axis))
+
+    @staticmethod
+    def _phase(r, starts, a, b):
+        """Where lines at a distance of one slot fit best: the middle of the good places."""
+        f = np.clip(r, 0, 40).mean(0); v = np.array([f[np.round(s + np.arange(a, b + 1) * CELL).astype(int)].sum() for s in starts]); i = j = int(v.argmax())
+        while i and v[i - 1] > .97 * v.max(): i -= 1
+        while j < len(v) - 1 and v[j + 1] > .97 * v.max(): j += 1
+        return float(starts[i] + starts[j]) / 2
+
+    def offer_stays(self, img, o):
+        """A tooltip may hide the red cross: are there still slots around it?"""
+        x0, y0, rows = o[:3]; X = int(x0) - 8; m = self._ridge(cv2.cvtColor(img[int(y0):int(y0 + rows * CELL), X:X + 660], cv2.COLOR_BGR2GRAY), 1)[:, np.round(x0 - X + np.arange(13) * CELL).astype(int)] > 3
+        return float(np.mean([m[int(r * CELL) + 4:int((r + 1) * CELL) - 4].mean(0) > .85 for r in range(rows)])) > .088
+
     def tab_list(self, img):
         """Is the list of all tabs open, to the right of the stash? It has a lock above it. The lower part alone counts as well: the shackle moves."""
         x, y, p = self.lock; g = cv2.cvtColor(img[y - 3:y + p.shape[0] + 3, x - 3:x + p.shape[1] + 3], cv2.COLOR_BGR2GRAY)

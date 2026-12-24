@@ -18,7 +18,7 @@ from worker import Worker
 
 NAME = 'EE2 Price Overlay'
 CFG = os.path.join(ROOT, 'config.json')
-DEFAULTS = dict(league='auto', language='auto', ee2_dir='auto', unit='div', show_ground=True, show_stash=True, show_inventory=True, show_session=True,
+DEFAULTS = dict(league='auto', language='auto', ee2_dir='auto', unit='div', show_ground=True, show_stash=True, show_inventory=True, show_offer=True, show_session=True,
                 show_graph=True, card_stash=True, card_inv=True, hide_below_ex=0, refresh_minutes=15, slow=1.0, hotkey='Ctrl+Shift+E', check_updates=True,
                 show_check=True, check_auto=True, check_delay=3, trade_status='securable')
 LIMITS = dict(refresh_minutes=(5, 1440), check_delay=(0, 30), slow=(.5, 10), hide_below_ex=(0, 1e9))
@@ -231,7 +231,7 @@ def main():
     get = menu.addAction(''); get.setVisible(False); get.triggered.connect(lambda: webbrowser.open(f'https://github.com/{REPO}/releases/latest')); menu.addSeparator()
     act_on = QAction(T('show', cfg['hotkey']), menu, checkable=True, checked=True); act_on.triggered.connect(lambda c: (setattr(wk, 'enabled', c), wk.nudge.set())); menu.addAction(act_on)
     acts = {}
-    for k in ('show_check', 'show_ground', 'show_stash', 'show_inventory', '', 'card_stash', 'card_inv', 'show_session', 'show_graph', ''):          # prices on the items / everything that can be closed without losing them
+    for k in ('show_check', 'show_ground', 'show_stash', 'show_inventory', 'show_offer', '', 'card_stash', 'card_inv', 'show_session', 'show_graph', ''):          # prices on the items / everything that can be closed without losing them
         if not k: menu.addSeparator(); continue
         a = acts[k] = QAction(T(k), menu, checkable=True, checked=cfg[k]); a.triggered.connect(lambda c, k=k: setv(k, c)); menu.addAction(a)
 

@@ -31,7 +31,7 @@ class Worker(threading.Thread):
         self.stop, self.reload = threading.Event(), threading.Event(); self.status = T('starting'); self.want = None; self.prices = None; self.forget = False; self.book_version = -1; self.now = False
         self.caches, self.inv_cache, self.cur, self.settle, self.last = {}, {}, None, 0, None; self.enabled = True
         self.title_ok = None; self.store = None; self.ms = 0; self.logged = set(); self.cam = Camera(log); self.follow = Follower(self.cam, log)
-        self.frame, self.tip, self.nudge, self.preview, self.mid = None, False, threading.Event(), False, (0., False)
+        self.frame, self.tip, self.nudge, self.preview, self.mid = None, False, threading.Event(), False, (0., False); self.pick, self.picks, self.asked = None, {}, 0.          # pick: slots to choose from in the middle (what panels.offer says, and the place of the red cross)
 
     # ---- prices ------------------------------------------------------------------------------------------------
     def value(self, items):
@@ -109,15 +109,16 @@ class Worker(threading.Thread):
         if time.time() - self.saved > 10: self.store.save(); self.saved = time.time()
 
     def _out(self, st):
-        if st is None: self.frame = None; self.follow.clear()
+        if st is None: self.frame = self.pick = None; self.follow.clear()
         if st is not None or self.last is not None: self.last = st; self.publish(st)
 
     def over_item(self, cur):
         """Is the mouse on an item of an open panel? Then the game draws its tooltip, which must stay readable. Also called by the window
         between two looks, so it works on the last picture."""
-        f, t = self.frame, self.cur
+        f, t, o = self.frame, self.cur, self.pick
         if f is None: return False
         img, so, io = f; x, y = cur; W = img.shape[1]
+        if o and self._on(o, cur): return self._hovering(img, cur, o[0], o[1], self.picks)
         if so and 5 < x < 655 and 125 < y < 765: return bool(self.title_ok) and self._hovering(img, cur, STASH['x0'], STASH['y0'], self.caches.get(t['id'], {}) if t else {})
         if not io or x < W - 660 or x >= W: return False
         if W + INV['x0'] < x and INV['y0'] < y < INV['y0'] + 5 * CELL: return self._hovering(img, cur, W + INV['x0'], INV['y0'], self.inv_cache)
@@ -126,29 +127,41 @@ class Worker(threading.Thread):
     # ---- one frame ---------------------------------------------------------------------------------------------
     def look(self, img, cur, src=None):
         """img: the game at a height of 1080. src: (original picture, its moment, scale, (window, client area)) for the labels on the ground."""
-        W = img.shape[1]; P = self.scan.panels; st = dict(stash=None, inv=None, ground=[])
+        W = img.shape[1]; P = self.scan.panels; st = dict(stash=None, inv=None, pick=None, ground=[])
         so = P.is_open(img, 'stash'); io = P.is_open(img, 'inv'); self.frame = (img, so, io)
         if so: self._title(img, so == 2)
         else: self.cur = None; self.title_ok = None
-        self.tip = self.over_item(cur); st.update(bags=bool(io), left='' if not so else '?' if self.title_ok is None else 'stash' if self.title_ok else 'other', window=bool(so or io) and self._window(img), list=bool(so and self.title_ok) and P.tab_list(img))
+        mid = self._window(img, bool(so or io)); self.tip = self.over_item(cur); st.update(bags=bool(io), left='' if not so else '?' if self.title_ok is None else 'stash' if self.title_ok else 'other', window=mid, list=bool(so and self.title_ok) and P.tab_list(img))
         if so and self.cfg['show_stash']: st['stash'] = self._stash(img, cur)
         if io and self.cfg['show_inventory']: st['inv'] = self._inv(img, cur, W)
-        if self.cfg['show_ground'] and not (so and io) and not self.tip:              # the words of a tooltip are no labels
+        if self.pick and self.cfg.get('show_offer', True): o = self.pick; st['pick'] = dict(items=self._priced(self._slots(img, *o[:3], self.picks, cur, self.tip, self._on(o, cur), .6)))
+        if self.cfg['show_ground'] and not (so and io) and not self.tip and not self.pick:              # the words of a tooltip are no labels
             x0, x1, y0, y1 = 668 if so else 0, W - 665 if io else W, 40, 880; raw, t, s, view = src or (img, 0., 1., (0, (0, 0, W, H))); sure = [(q[0] / s - x0, q[1] / s - y0, q[2] / s, q[3] / s, *q[4:]) for q in self.follow.known(t)]
             res = [dict(i, x=i['x'] + x0, y=i['y'] + y0) for i in self.ground.read(img[y0:y1, x0:x1], sure=sure)] if x1 - x0 > 60 else []
             for q in self.ground.fresh:
                 if q not in self.logged and len(self.logged) < 3000: self.logged.add(q); self.log('label: ' + q)
             self.ground.fresh = []; st['ground'] = [i for i in res if i['name'] in self.prices.by_name]
             self.follow.offer(view, raw, t, [dict(i, x=i['x'] * s, y=i['y'] * s, w=i['w'] * s, h=i['h'] * s) for i in st['ground']])
-        elif not self.cfg['show_ground'] or so and io: self.follow.clear()
+        elif not self.cfg['show_ground'] or so and io or self.pick: self.follow.clear()
         if self.cfg['show_session'] and self.store.base_inv is not None: st['session'] = (self.store.gain(self.value), time.time() - self.store.start)
         return st
 
-    def _window(self, img):
-        """Has the game opened a window in the middle (shop, currency exchange, price of a sale)? Looks 4 times a second."""
-        now = time.monotonic(); P = self.scan.panels
-        if P.at or now - self.mid[0] > .25: self.mid = (now, P.dialog(img))
-        return self.mid[1]
+    def _window(self, img, panel=True):
+        """Has the game opened a window in the middle (rewards of a ritual, shop, currency exchange, price of a sale)? Looks 4 times a second, without an open panel once.
+        Its slots with things to choose from, if it has any, are kept in self.pick."""
+        now = time.monotonic(); P = self.scan.panels; o = self.pick
+        if P.at or now - self.mid[0] > (.25 if panel or o else 1.): self.mid = (now, P.dialog(img))
+        if not P.at:
+            if o and not P.offer_stays(img, o): self.pick = None                     # else a tooltip hides the red cross
+            return self.pick is not None or panel and self.mid[1]
+        if o and max(abs(a - b) for a, b in zip(P.at, o[4])) > 2: o = self.pick = None
+        if now - self.asked > (1. if o else .25):
+            self.asked = now; n = P.offer(img)
+            if not o or n and n[2] > o[2]: self.pick = n and (*n, P.at); self.picks = {}          # more rows than before: a tooltip had hidden them
+        return True
+
+    @staticmethod
+    def _on(o, cur): return 0 <= cur[0] - o[0] < 12 * CELL and 0 <= cur[1] - o[1] < o[2] * CELL
 
     def _title(self, img, header):
         if self.title_ok is None:
@@ -234,17 +247,22 @@ class Worker(threading.Thread):
     def _priced(self, items):
         b = self.prices.by_name; return [dict(x=i['x'], y=i['y'], w=i['w'], h=i['h'], value=b[i['name']]['value'] * i['n'], approx=i['approx'], low=i.get('low')) for i in items if i['name'] in b]
 
+    def _slots(self, img, x0, y0, rows, c, cur, tip, near, wait=1e9):
+        """The items in plain slots. While a tooltip hides some of them, what is known stays.
+        near: the mouse is where a tooltip may cover them, seen or not. wait: after so long, items that are gone are gone (new rewards)."""
+        if tip and c.get('done'): return self._still(img, c, cur)
+        items = self.scan.grid(img, x0, y0, 12, rows, c)
+        if c.get('done') and near and self._lost(c['items'], items):
+            if time.monotonic() - c.setdefault('gone', time.monotonic()) < wait: return self._still(img, c, cur)
+        c.pop('gone', None); c['items'], c['done'] = items, not tip
+        for i in items: i['ref'] = self._thumb(img, i)
+        return items
+
     def _inv(self, img, cur, W):
         c = self.inv_cache; x0 = W + INV['x0']; worn = W - 660 < cur[0] < W and 95 < cur[1] < 585                  # tooltips of worn items can reach down to the slots
         tip = worn or self.tip
-        if tip and c.get('done'): items = self._still(img, c, cur)
-        else:
-            items = self.scan.grid(img, x0, INV['y0'], 12, 5, c)
-            if c.get('done') and cur[0] > x0 - 20 and self._lost(c['items'], items): items = self._still(img, c, cur)
-            else:
-                c['items'], c['done'] = items, not tip
-                for i in items: i['ref'] = self._thumb(img, i)
-                if not tip: self.store.put_inv(tally(items))
+        items = self._slots(img, x0, INV['y0'], 5, c, cur, tip, cur[0] > x0 - 20)
+        if c['items'] is items and not tip: self.store.put_inv(tally(items))
         b = self.prices.by_name; al = self.store.inv or {}; top = sorted(((b[k]['value'] * n, k, n) for k, n in al.items() if k in b), reverse=True)
         return dict(items=self._priced(items), total=self.value(al), unpriced=c.get('unpriced', 0), top=[(k, n, v, b[k]['icon'], None) for v, k, n in top[:6]],
                     more=(max(0, len(top) - 6), sum(v for v, _, _ in top[6:])))

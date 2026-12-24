@@ -4,11 +4,12 @@ import cv2
 import stats, tooltip, trade, win
 from names import NameIndex
 from ocr import Ocr
-from panels import Panels
+from panels import CELL, Panels
 
 H = 1080
 LOOKS = (0, .2, .5, 1.1)               # seconds after the waiting time (at least FIRST): the game shows the description after a moment
 FIRST = .14
+RITUAL = lambda o, W: ((o[0] - 10, o[1] - 85, 652, o[2] * CELL + 190), (W - 660, 588, 660, 268))          # its slots and buttons, and the bags
 WOBBLE = 26                            # half a slot: this far the mouse may move while it waits
 
 
@@ -82,7 +83,8 @@ class Hover(threading.Thread):
         raw = self._picture(w, r)
         if raw is None: return False
         s = r[3] / H; img = raw if r[3] == H else cv2.resize(raw, (round(r[2] / s), H), interpolation=cv2.INTER_AREA if s > 1 else cv2.INTER_CUBIC); c = ((cur[0] - r[0]) / s, (cur[1] - r[1]) / s); t = tooltip.find(img, c)
-        if t is None or t.get('part') or self.panels.dialog(img, t['rect']): self._gone(); return False
+        o = getattr(self.wk, 'pick', None); o = o if o and o[3] else None          # the rewards of a ritual: the only window in the middle where the card is wanted
+        if t is None or t.get('part') or not o and self.panels.dialog(img, t['rect']): self._gone(); return False
         x, y, tw, th = t['rect']
         if not t['column'] and max(x - c[0], c[0] - x - tw, y - c[1], c[1] - y - th, 0) > 230: self._gone(); return False                     # the header of some other window
         k = tooltip.print_of(t); pic = tooltip.look_of(img, t); d = next((q for q in self.known.get(k, ()) if tooltip.same(q['pic'], pic)), None)
@@ -97,7 +99,7 @@ class Hover(threading.Thread):
         more = trade.gear(d['item']) or d['info'] is None and d['item']['cls'] in trade.SOLD
         if not d['info'] and not more: self._gone(); return self._keep(k, d)
         self.shown = [key, box, time.monotonic(), r, raw[box[1]:box[3], box[0]:box[2]].copy(), t['column'] and (r[0] + (x - 330) * s, r[1] + (y - 12) * s, r[0] + (x + tw + 340) * s, r[1] + (y + th + 24) * s)]
-        ev = dict(key=key, shop=getattr(self.wk, 'title_ok', None) is False, tip=t['rect'], cur=c, view=(tuple(r), s), keep=((t['column'][0] - 330, t['column'][1], t['column'][2] + 670, t['column'][3]),) if t['column'] else ((W - 628, 588, 622, 268),) if c[0] > W - 660 else ((14, 130, 640, 640),) if c[0] < 660 else ())
+        ev = dict(key=key, shop=getattr(self.wk, 'title_ok', None) is False, tip=t['rect'], cur=c, view=(tuple(r), s), keep=RITUAL(o, W) if o else ((t['column'][0] - 330, t['column'][1], t['column'][2] + 670, t['column'][3]),) if t['column'] else ((W - 628, 588, 622, 268),) if c[0] > W - 660 else ((14, 130, 640, 640),) if c[0] < 660 else ())
         if d['full'] or self.cfg.get('check_delay', 0) < 1: self.tell(dict(ev, item=d['item'], search=d['search'], info=d['info'], count=d.get('count', 1), expect=more))          # the name first, when it is to be quick
         if not d['full']:
             t0 = time.perf_counter(); it = self.reader.body(img, t, d['item'])

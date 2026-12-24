@@ -14,7 +14,7 @@ T = {
     'icons': ('กำลังโหลดรูปไอเทม เหลือ {} รูป', 'downloading item pictures, {} left'), 'failed': ('เริ่มไม่สำเร็จ ดู logs', 'could not start, see logs'),
     'price_at': ('ราคาเมื่อ {} · รอบหน้า {}', 'prices from {} · next {}'),
     'show': ('แสดงบนเกม ({})', 'Show on the game ({})'), 'show_ground': ('ราคาของบนพื้น', 'Prices on the ground'), 'show_stash': ('ราคาในคลัง', 'Prices in the stash'), 'card_stash': ('การ์ดมูลค่าคลังทั้งหมด', 'Card: whole stash'), 'card_inv': ('การ์ดมูลค่ากระเป๋า', 'Card: inventory'), 'chip_stash': ('คลัง', 'Stash'), 'chip_inv': ('กระเป๋า', 'Bags'),
-    'show_inventory': ('ราคาในกระเป๋า', 'Prices in the inventory'), 'show_session': ('กำไรรอบนี้และวันนี้', 'Gain this session and today'), 'show_graph': ('กราฟมูลค่าคลัง', 'Stash value graph'),
+    'show_inventory': ('ราคาในกระเป๋า', 'Prices in the inventory'), 'show_offer': ('ราคาในหน้าบรรณาการและร้าน NPC', 'Prices in ritual and NPC windows'), 'show_session': ('กำไรรอบนี้และวันนี้', 'Gain this session and today'), 'show_graph': ('กราฟมูลค่าคลัง', 'Stash value graph'),
     'unit': ('หน่วยราคา', 'Currency'), 'unit_div': ('Divine Orb (ต่ำกว่า 0.01 แสดงเป็น Exalted)', 'Divine Orb (below 0.01 as Exalted)'), 'unit_auto': ('เลือกให้ตามมูลค่า', 'Pick by value'),
     'hide_below': ('ซ่อนป้ายที่ถูกกว่า', 'Hide tags below'), 'hide_none': ('ไม่ซ่อน', 'Show all'),
     'speed': ('ความถี่ในการอ่านจอ', 'Screen reading'), 'normal': ('ปกติ', 'Normal'), 'slow': ('ประหยัดเครื่อง', 'Light on the PC'),

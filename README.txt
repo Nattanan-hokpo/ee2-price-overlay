@@ -18,6 +18,7 @@ EE2 Price Overlay
   - ชี้เมาส์ค้างบนไอเทม 3 วินาที การ์ดเช็กราคาขึ้นเอง ไม่ต้องกดปุ่ม (ดูหัวข้อถัดไป)
   - ราคาข้างป้ายของที่ตกบนพื้น
   - ราคาในแต่ละช่องของคลังและกระเป๋า
+  - ราคาบนของรางวัลให้เลือกในหน้าบรรณาการ (Ritual) และของในร้าน NPC
   - มูลค่าคลังทั้งหมด แยกตามแท็บ กองที่แพงที่สุด และราคาที่ขึ้นลงใน 7 วัน
   - กราฟมูลค่าคลังย้อนหลัง กำไรวันนี้ และกำไรรอบนี้
   - มูลค่ากระเป๋า
@@ -36,6 +37,7 @@ EE2 Price Overlay
   - "ต้องตรงอย่างน้อย" = ไม่ต้องตรงทุกข้อก็ได้ ถ้าหาไม่เจอโปรแกรมจะลดข้อให้เองในการค้นครั้งแรก
   - ขีดใต้ตัวเลขของ unique บอกว่าค่านี้ดีแค่ไหนเมื่อเทียบกับที่เป็นไปได้
   - คลิกในเกมเมื่อไร การ์ดจะหลบให้ทันที และไม่ขึ้นตอนเปิดหน้าต่างขายให้ NPC หรือหน้าต่างตั้งราคาขาย
+  - ในหน้าบรรณาการ ชี้รางวัลค้างไว้ การ์ดเช็กราคาจะขึ้นข้างหน้าต่าง ไม่ทับช่องของ ส่วนในร้าน NPC มีแค่ป้ายราคาบนของ
   - ในตลาดของเกม ชี้ที่ชิ้นไหนในรายการ การ์ดจะเช็กเฉพาะชิ้นนั้น ชิ้นล่างสุดที่เห็นไม่ครบต้องเลื่อนให้เห็นก่อน
   - "ปักหมุด" ให้การ์ดค้างไว้แม้คลิกในเกม เช่นอยากดูราคาระหว่างตั้งขาย คลิกขวาบนการ์ดเพื่อปิด
   ราคาที่ขึ้นเป็นค่ากลางของรายการที่ถูกที่สุด 10 ผู้ขาย เป็นราคาตั้งขาย ไม่ใช่ราคาที่ขายได้จริง
@@ -93,6 +95,7 @@ Price check
   - "-", "+" or the mouse wheel change the value; a click on the number means exactly this roll, or any.
   - "At least" lets some conditions fail. The first search lowers it by itself when nothing is found.
   - The bar under a unique's stat shows how good the roll is.
+  - In the rewards of a ritual the card stands beside the window. In the shop of an NPC there are only the tags on the items.
   - The card goes away as soon as you click in the game, and stays away while you sell to an NPC or
     the window for the price of a sale is open.
   - In the market of the game the card is about the item of the list the mouse is on. Scroll until all of it can be seen.
@@ -113,6 +116,7 @@ Good to know
   - The value cards step aside while you look at an item, and while a shop, the currency exchange or another window is open in
     the middle. What is left is a small button with the total, in an empty strip of the stash and the inventory. With the list
     of all tabs open, the stash card moves to the right of it. Rest the mouse on a card to see through it.
+  - Items to choose from in a ritual and in the shops of NPCs get tags as well, as far as poe.ninja has a price for them.
   - The × of a card closes it; the prices on the items stay. The small button or the menu brings it back.
   - The tags in the stash and on the ground use poe.ninja, so rares and waystones have none: point at them instead.
   - The total covers the tabs you have opened. Scroll through a gem tab once. Quad tabs and the guild stash are not read.

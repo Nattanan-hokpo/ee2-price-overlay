@@ -202,7 +202,7 @@ class Overlay(Glass):
         if self.faint != old: self.update()
 
     def update_state(self, st, rates):
-        self.rates = rates; empty = st is None or not (st['stash'] or st['inv'])
+        self.rates = rates; empty = st is None or not (st['stash'] or st['inv'] or st.get('pick'))
         if empty:
             self.st = None; self.tucked = False; self.eye.stop(); self.force.clear(); self.faint.clear(); self.arrange()
             if self.isVisible(): self.hide()
@@ -262,13 +262,14 @@ class Overlay(Glass):
         if not st: return
         p = QPainter(self); p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing)
         p.scale(st['scale'], st['scale']); W = self.width() / st['scale']; low = self.low()
-        for side in ('stash', 'inv'):
-            s = st[side]
+        for side in ('stash', 'inv', 'pick'):
+            s = st.get(side)
             if not s: continue
             for i in s['items']:
                 if i['value'] < low: continue
                 mark = i.get('low') or 0; mid = i['x'] + i['w'] / 2
-                if mark == 16: self.pill(p, 0, i['y'] + i['h'] * .81, i['h'] * .225, i['value'], 9.6, i['approx'], mid)          # a tier ends just above: thin tag on the edge below it
+                if side == 'pick' and i['w'] > 60: self.pill(p, 0, i['y'] + i['h'] - 21, 19, i['value'], 13.5, i['approx'], mid)          # room for a larger tag
+                elif mark == 16: self.pill(p, 0, i['y'] + i['h'] * .81, i['h'] * .225, i['value'], 9.6, i['approx'], mid)          # a tier ends just above: thin tag on the edge below it
                 else: self.pill(p, 0, i['y'] + i['h'] - 15.5 - mark, 14.5, i['value'], 10.5, i['approx'], mid)          # tablets: above the uses left
         if self.tucked: p.end(); return                                         # the game explains an item: nothing on top of that
         for side, (x, y) in self.seats().items():

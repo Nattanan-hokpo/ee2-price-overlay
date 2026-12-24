@@ -4,7 +4,7 @@ from unittest import mock
 HOME = os.environ['EE2PO_HOME'] = tempfile.mkdtemp(prefix='ee2po-test-'); os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
 import cv2, numpy as np
-import hover, main, names, overlay, panel, paths, prices, stats, store, text, tooltip, trade, worker
+import hover, main, names, overlay, panel, panels, paths, prices, stats, store, text, tooltip, trade, worker
 
 VALUE = {'Divine Orb': 1., 'Chaos Orb': .04, 'Exalted Orb': .0034}
 val = lambda d: sum(VALUE[k] * n for k, n in d.items())
@@ -243,6 +243,60 @@ class HoverTest(unittest.TestCase):
         w = self.worker(); P = w.scan.panels = panels.Panels(); im = w.frame[0].copy(); c = next(p for x, _, p in P.lm['stash'] if x == 612); self.assertFalse(w._window(im) or P.tab_list(im)); im[104:134, 976:1010] = c[..., None]
         self.assertFalse(w._window(im)); w.mid = (0., False); self.assertTrue(w._window(im) and w._window(im)); self.assertFalse(w._window(w.frame[0]))          # looks again after a moment, sees at once that it is closed
         x, y, p = P.lock; im[y:y + p.shape[0], x:x + p.shape[1]] = p[..., None]; self.assertTrue(P.tab_list(im)); im[y:y + 14, x:x + p.shape[1]] = 0; self.assertTrue(P.tab_list(im))
+
+
+class OfferTest(unittest.TestCase):
+    """The rewards of a ritual and the goods of an NPC: a window in the middle with slots."""
+    def scene(self, P, x0=306.5, y0=267.25, rows=10, up=121):
+        """A window with its red cross and slots; two items in them."""
+        im = np.random.default_rng(3).integers(10, 40, (1080, 1920, 3)).astype(np.uint8); C = panels.CELL; im[int(y0) - up - 20:int(y0 + rows * C) + 20, int(x0) - 25:int(x0) + 660] = 12; e = int(x0 + 12 * C), int(y0 + rows * C)
+        for i in range(13): x = int(x0 - .25 + i * C); im[int(y0):e[1], x - 1:x + 1] = (40, 52, 60)
+        for i in range(rows + 1): y = int(y0 - .25 + i * C); im[y - 1:y + 1, int(x0):e[0]] = (40, 52, 60)
+        c = next(p for x, _, p in P.lm['stash'] if x == 612); im[int(y0) - up - 5:int(y0) - up - 5 + c.shape[0], int(x0) + 625:int(x0) + 625 + c.shape[1]] = c[..., None]
+        for a, b in ((0, 0), (4, 5)): im[int(y0 + b * C) + 2:int(y0 + (b + 1) * C) - 2, int(x0 + a * C) + 2:int(x0 + (a + 1) * C) - 2] = (70, 25, 20)
+        return im
+
+    def test_slots_are_found(self):
+        P = panels.Panels()
+        for x0, y0, rows, up in ((306.5, 267.25, 10, 121), (311., 275.5, 11, 83), (640., 300., 10, 121)):          # a ritual, a shop, the same in another place
+            im = self.scene(P, x0, y0, rows, up); P.at = None; self.assertTrue(P.dialog(im)); o = P.offer(im); self.assertEqual(o[2:], (rows, up > 100)); self.assertTrue(abs(o[0] - x0) < 1.3 and abs(o[1] - y0) < 1.3, o); self.assertTrue(P.offer_stays(im, o))
+            im[int(y0) - 160:int(y0) + 380, int(x0) + 60:int(x0) + 700] = 8; self.assertTrue(P.offer_stays(im, o)); im[:] = np.random.default_rng(4).integers(10, 60, im.shape); self.assertFalse(P.offer_stays(im, o))
+        im = np.full((1080, 1920, 3), 12, np.uint8); P.at = (976, 124); self.assertIsNone(P.offer(im)); P.at = None; self.assertIsNone(P.offer(im))          # the currency exchange
+
+    def test_prices_come_and_go(self):
+        """Prices while the window is open, also behind a tooltip; nothing is taken for a label on the ground."""
+        w = HoverTest().worker(); P = w.scan.panels = panels.Panels(); im = self.scene(P); C = panels.CELL; asked = []; clock = [100.]; w.cfg.update(show_ground=True, show_session=False, show_inventory=True, show_stash=True); w.prices = type('P', (), dict(by_name={'A': dict(value=2.)}))
+        w.ground = type('G', (), dict(read=lambda *a, **k: asked.append(1) or [], fresh=[])); w.pick = None
+        def grid(img, x0, y0, cols, rows, c):
+            c['occ'] = True; return [dict(name='A', n=1, approx=False, x=x0 + a * C, y=y0 + b * C, w=C, h=C) for a, b in ((0, 0), (4, 5), (8, 8), (9, 9)) if img[int(y0 + (b + .5) * C), int(x0 + (a + .5) * C), 0] == 70]
+        w.scan.grid = grid; w.scan.occupied = lambda a: a[..., 0].mean() > 40; n = lambda s: s['pick'] and len(s['pick']['items'])
+        with mock.patch.object(worker.time, 'monotonic', lambda: clock[0]):
+            s = w.look(im, (1500, 900)); self.assertEqual((n(s), s['window'], asked, w.tip), (2, True, [], False)); clock[0] += .3
+            t = im.copy(); t[100:500, 400:1000] = 8; s = w.look(t, (330, 290)); self.assertEqual((n(s), s['window'], w.tip), (2, True, True)); self.assertIsNone(P.at)          # the tooltip hides the red cross
+            z = t.copy(); z[int(w.pick[1] + 5 * C):int(w.pick[1] + 6 * C)] = 8; self.assertEqual(n(w.look(z, (330, 290))), 1); w.cfg['show_offer'] = False; self.assertIsNone(w.look(im, (330, 290))['pick']); w.cfg['show_offer'] = True
+            clock[0] += 2; s = w.look(np.full_like(im, 20), (330, 290)); self.assertEqual((s['pick'], s['window'], w.pick, asked), (None, False, None, [1]))          # closed
+            clock[0] += 2; self.assertEqual(n(w.look(im, (1500, 900))), 2); clock[0] += 2; self.assertEqual(n(w.look(self.scene(P, 640., 300.), (1500, 100))), 2); self.assertAlmostEqual(w.pick[0], 640, delta=1.3)          # it was moved
+
+    def test_new_rewards(self):
+        """All items change at once with the mouse on the slots: first it looks like a tooltip, after a moment it is not."""
+        w = HoverTest().worker(); lists = [[dict(name='A', x=i * 60, y=0, w=50, h=50) for i in range(4)], [dict(name='B', x=i * 60, y=300, w=50, h=50) for i in range(4)]]; k = [0]; w.scan.grid = lambda *a: [dict(i) for i in lists[k[0]]]; im = w.frame[0]; c = {}; clock = [5.]
+        with mock.patch.object(worker.time, 'monotonic', lambda: clock[0]):
+            f = lambda im: {i['name'] for i in w._slots(im, 0, 0, 10, c, (300, 200), False, True, .6)}; self.assertEqual(f(im), {'A'}); k[0] = 1; b = im.copy(); b[:60] = 99; self.assertEqual(f(b), set()); clock[0] += .3; self.assertEqual(f(b), set()); clock[0] += .4; self.assertEqual(f(b), {'B'})
+
+    def test_drawn_without_a_card(self):
+        from PySide6.QtWidgets import QApplication; from PySide6.QtGui import QImage
+        app = QApplication.instance() or QApplication([]); o = overlay.Overlay(dict(unit='div', hide_below_ex=0, show_session=False)); it = dict(x=400, y=300, w=105, h=105, value=2., approx=True, low=0)
+        o.update_state(dict(rect=(0, 0, 1920, 1080), scale=1., stash=None, inv=None, pick=dict(items=[it, dict(it, x=700, w=52, h=52)]), window=True, ground=[]), dict(exalted=300, chaos=25)); self.assertTrue(o.isVisible())
+        q = QImage(1920, 1080, QImage.Format_ARGB32); q.fill(0); o.render(q); a = np.frombuffer(q.constBits(), np.uint8).reshape(1080, 1920, 4)[..., 3] > 0; self.assertTrue(a[384:404, 420:490].any() and a[336:352, 705:750].any()); a[300:405, 395:510] = a[300:355, 695:760] = False; self.assertFalse(a.any()); o.update_state(None, {}); self.assertFalse(o.isVisible())
+
+    def test_price_card_beside_a_ritual(self):
+        """The price check works on rewards and leaves the slots, the buttons and the bags free; it stays away from the goods of an NPC."""
+        keep = hover.RITUAL((306.5, 267.25, 10, True, (937, 146)), 1920)
+        for tip, cur in (((200, 380, 560, 420), (465, 320)), ((110, 430, 500, 400), (360, 398)), ((420, 400, 560, 300), (360, 710))):
+            x, y = panel.spot(tip, cur, (panel.WIDE, 420), 1920, 1080, keep); self.assertTrue(all(x + panel.WIDE <= a or x >= a + c or y + 420 <= b or y >= b + d for a, b, c, d in keep), (x, y))
+        ev = []; it = TradeTest().item(); im = TooltipTest().scene(); W = type('W', (), dict(names={}, enabled=True, pick=(306.5, 267.25, 10, True, (0, 0)), cam=type('C', (), dict(grab=lambda self, w, r, box=None, *a: (im, 0.)))(), prices=type('P', (), dict(exact={}, by_name={'Candlemaker': dict(value=.1, name='Candlemaker')}))))
+        h = hover.Hover(W, ev.append, dict(language='en', ee2_dir=''), lambda *_: None); h.reader = type('R', (), dict(title=lambda s, i, t: dict(it, mods=[]), body=lambda s, i, t, q: (q.update(it), q)[1]))(); h.stats, h.table = stats.StatIndex(json.loads(gzip.open(stats.BASE, 'rt', encoding='utf-8').read()), 'en'), dict(uniques={}); h.panels.dialog = lambda *a: True
+        with mock.patch.object(hover.win, 'rect', lambda w: (0, 0, 1920, 1080)): h.look(1, (900, 560)); self.assertEqual(ev[-1]['keep'], keep); h._gone(); n = len(ev); W.pick = (*W.pick[:3], False, (0, 0)); self.assertFalse(h.look(1, (900, 560))); W.pick = None; h.look(1, (900, 560)); self.assertEqual(len(ev), n)
 
 
 class FollowTest(unittest.TestCase):
