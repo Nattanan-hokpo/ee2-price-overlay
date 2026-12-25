@@ -33,7 +33,8 @@ class Hover(threading.Thread):
             try:
                 if not self.cfg['show_check'] or not self.wk.enabled or not self.wk.prices or not self.wk.prices.time: self._gone(); time.sleep(.3); continue
                 w = win.u.GetForegroundWindow()
-                if not w or 'pathofexile' not in self._exe(w): self._gone(); time.sleep(.2); continue
+                r = win.rect(w) if w and 'pathofexile' in self._exe(w) else None
+                if not r or not win.in_view(w, r): self._gone(); time.sleep(.2); continue          # not in front, or behind another program
                 self.step(w, time.monotonic())
             except Exception:
                 errs += 1

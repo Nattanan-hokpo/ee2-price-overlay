@@ -30,8 +30,12 @@ class Worker(threading.Thread):
         super().__init__(daemon=True); self.cfg, self.publish, self.log = cfg, publish, log
         self.stop, self.reload = threading.Event(), threading.Event(); self.status = T('starting'); self.want = None; self.prices = None; self.forget = False; self.book_version = -1; self.now = False
         self.caches, self.inv_cache, self.cur, self.settle, self.last = {}, {}, None, 0, None; self.enabled = True
-        self.title_ok = None; self.store = None; self.ms = 0; self.logged = set(); self.cam = Camera(log); self.follow = Follower(self.cam, log)
+        self.title_ok = None; self.store = None; self.game = None; self.ms = 0; self.logged = set(); self.cam = Camera(log); self.follow = Follower(self.cam, log)
         self.frame, self.tip, self.nudge, self.preview, self.mid = None, False, threading.Event(), False, (0., False); self.pick, self.picks, self.asked = None, {}, 0.          # pick: slots to choose from in the middle (what panels.offer says, and the place of the red cross)
+
+    def visible(self):
+        """Is there a game to draw on at this moment? Asked by the window, which must not wait for the next look."""
+        h = self.game; return bool(h) and self.enabled and win.on_screen(h, win.rect(h), self.preview)
 
     # ---- prices ------------------------------------------------------------------------------------------------
     def value(self, items):
@@ -85,9 +89,10 @@ class Worker(threading.Thread):
                 if not self.prices.time: self.status = self._waiting(); self._out(None); time.sleep(.5); continue
                 self._book(); self.store.roll()
                 if not hwnd or not win.u.IsWindow(hwnd): hwnd = win.find_game()
+                self.game = hwnd
                 r = win.rect(hwnd) if hwnd else None
                 if not r: self.status = T('wait_game'); self._save(); self._out(None); time.sleep(1.5); continue
-                if not self.enabled or win.u.GetForegroundWindow() != hwnd and not (self.preview and win.in_view(hwnd, r)): self.status = T('ready'); self._save(); self._out(None); time.sleep(.25); continue
+                if not self.enabled or not win.on_screen(hwnd, r, self.preview): self.status = T('ready'); self._save(); self._out(None); time.sleep(.25); continue
                 t = time.perf_counter(); f = self.cam.grab(hwnd, r, None, max(shown, t - .06), .25, True)
                 if f is not None:
                     raw, shown = f; img = raw; seen = True

@@ -10,6 +10,7 @@ u.FindWindowW.restype = W.HWND; u.FindWindowW.argtypes = [W.LPCWSTR, W.LPCWSTR];
 u.GetDC.restype = W.HDC; u.GetDC.argtypes = [W.HWND]; u.ReleaseDC.argtypes = [W.HWND, W.HDC]
 u.PrintWindow.argtypes = [W.HWND, W.HDC, W.UINT]; u.GetClientRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
 u.ClientToScreen.argtypes = [W.HWND, C.POINTER(W.POINT)]; u.IsIconic.argtypes = [W.HWND]; u.IsWindow.argtypes = [W.HWND]
+u.IsWindowVisible.argtypes = [W.HWND]; u.ShowWindow.argtypes = [W.HWND, C.c_int]
 u.RegisterHotKey.argtypes = [W.HWND, C.c_int, W.UINT, W.UINT]; u.UnregisterHotKey.argtypes = [W.HWND, C.c_int]
 u.WindowFromPoint.restype = u.GetAncestor.restype = W.HWND; u.WindowFromPoint.argtypes = [W.POINT]; u.GetAncestor.argtypes = [W.HWND, W.UINT]
 u.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
@@ -52,8 +53,15 @@ def rect(hwnd):
 
 
 def in_view(hwnd, r):
-    """Can the game be seen although another window (our own menu) is in front? Looks at three points of it."""
-    return sum(u.GetAncestor(u.WindowFromPoint(W.POINT(int(r[0] + r[2] * x), int(r[1] + r[3] * y))), 2) == hwnd for x, y in ((.2, .2), (.5, .2), (.5, .5))) >= 2
+    """Can the game be seen? Looks at three points of it. Our own windows do not count, nor does what lets the mouse through."""
+    at = [u.GetAncestor(u.WindowFromPoint(W.POINT(int(r[0] + r[2] * x), int(r[1] + r[3] * y))), 2) for x, y in ((.2, .2), (.5, .2), (.5, .5))]
+    return sum(not h or h == hwnd or own(h) for h in at) >= 2                  # nothing there: the game reaches over the edge of the screen
+
+
+def on_screen(hwnd, r, preview=False):
+    """May prices be drawn: is the game in front (or our own menu, preview) and not behind the window of another program?
+    A program can lie over the game without being in front, after it was put there by a tool that controls the screen for example."""
+    return bool(r) and (preview or u.GetForegroundWindow() == hwnd) and in_view(hwnd, r)
 
 
 def frame_offset(hwnd, r):

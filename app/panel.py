@@ -34,7 +34,7 @@ class Panel(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating); self.setMouseTracking(True); self.setWindowTitle('EE2 Price Overlay - item')
         self.look, self.market, self.prices, self.cfg = look, market, prices, cfg; self.key = self.it = self.s = self.ans = self.info = None; self.pin = False; self.hits, self.ops, self.under = [], [], None; self.busy = ''
         self.scale, self.gone, self.near = 1., 0., 1e9; self.later = QTimer(self); self.later.setSingleShot(True); self.later.timeout.connect(self.ask)
-        self.eye = QTimer(self); self.eye.setInterval(50); self.eye.timeout.connect(self.watch); self.raised = None; self.away = self.rest = False; self.held = lambda: True; self.front = (0, True)
+        self.eye = QTimer(self); self.eye.setInterval(50); self.eye.timeout.connect(self.watch); self.raised = None; self.away = self.rest = False; self.held = lambda: True; self.front = (0, True, False)
 
     # ---- what is shown -----------------------------------------------------------------------------------------
     def open(self, d):
@@ -65,10 +65,10 @@ class Panel(QWidget):
         if not self.gone: self.gone = time.monotonic()
 
     def ours(self):
-        """Is the game or this program in front?"""
+        """Is the game or this program in front, and no other program over the game?"""
         g = win.u.GetForegroundWindow()
-        if g != self.front[0]: self.front = (g, not g or 'pathofexile' in win.exe_of(g) or win.own(g))
-        return self.front[1]
+        if g != self.front[0]: self.front = (g, not g or win.own(g), bool(g) and 'pathofexile' in win.exe_of(g))
+        r = win.rect(g) if self.front[2] else None; return self.front[1] or bool(r) and win.in_view(g, r)
 
     def clicked(self, shop=False):
         """A click in the game: the player does something, so out of the way. A pinned card only makes room for the window with the price of a sale."""

@@ -44,6 +44,35 @@ class Glass(QWidget):
             if self.raised: self.raised()
 
 
+    def off(self):
+        """Away, with an empty picture: should another program bring the window back, there is nothing on it."""
+        if self.isVisible(): self.repaint(); self.hide()
+
+
+def sweep(windows):
+    """Hide what Windows shows although it was hidden here. A tool that controls the screen hides the windows of other programs for its pictures and
+    brings them back later, also those that were closed in the meantime; hide() does nothing for them. -> how many there were"""
+    left = [w for w in windows if not w.isVisible() and w.testAttribute(Qt.WA_WState_Created) and win.u.IsWindowVisible(int(w.winId()))]
+    for w in left: win.u.ShowWindow(int(w.winId()), 0)
+    return len(left)
+
+
+class Guard(QTimer):
+    """Takes everything off the screen as soon as the game is no longer seen. Does not wait for the worker, which may be reading labels."""
+    def __init__(self, visible, off, windows, log=print):
+        """visible() -> may prices be drawn? off(): put the pictures away. windows: all that is drawn over the game"""
+        super().__init__(); self.visible, self.off, self.windows, self.log, self.told = visible, off, windows, log, 0; self.setInterval(50); self.timeout.connect(self.tick)
+
+    def passes(self, st):
+        """What the worker has seen, or None when it comes too late."""
+        return st if st is not None and self.visible() else None
+
+    def tick(self):
+        if not self.visible(): self.off()
+        n = sweep(self.windows)
+        if n and self.told < 20: self.told += 1; self.log(f'{n} windows were shown by another program: hidden again')
+
+
 class Tags(Glass):
     """The prices next to the labels on the ground. Moves them for every picture on the screen, with ready-made pictures of the tags."""
     def __init__(self, look, follower, price):
@@ -54,7 +83,7 @@ class Tags(Glass):
     def wake(self, st):
         """st: what the worker has seen, None when the game is not in front."""
         self.view = st and (tuple(st['rect']), st['scale'])
-        if st is None: self.eye.stop(); self.drawn = []; self.hide()
+        if st is None: self.eye.stop(); self.drawn = []; self.off()
         elif not self.eye.isActive() and self.follower.tracks: self.idle = time.perf_counter(); self.eye.start()
 
     def tag(self, name, n, h):
@@ -82,7 +111,7 @@ class Tags(Glass):
             if X + pic.width() > r[2]: X = round(x - 4 * s) - pic.width()                  # no room on the right
             out.append((pic, X, round(y + (q[5] - pic.height()) / 2)))
         if out: self.idle = now; self.cover(r)
-        elif now - self.idle > 1: self.eye.stop(); self.hide()
+        elif now - self.idle > 1: self.eye.stop(); self.drawn = []; self.off(); return
         if [(id(p), x, y) for p, x, y in out] != [(id(p), x, y) for p, x, y in self.drawn]:
             old, self.drawn = self.drawn, out; g = QRegion()
             for p, x, y in old + out: g += QRect(x, y, p.width(), p.height())
@@ -205,8 +234,7 @@ class Overlay(Glass):
         self.rates = rates; empty = st is None or not (st['stash'] or st['inv'] or st.get('pick'))
         if empty:
             self.st = None; self.tucked = False; self.eye.stop(); self.force.clear(); self.faint.clear(); self.arrange()
-            if self.isVisible(): self.hide()
-            return
+            self.off(); return
         self.st = st; why = tuple(st.get(k) for k in ('window', 'left', 'list'))
         if why != self.why: self.why = why; self.force.clear()                 # something else is open now
         if self.probe:

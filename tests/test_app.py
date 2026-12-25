@@ -397,6 +397,29 @@ class TagTest(unittest.TestCase):
         F.shot = (); t.tick(); self.assertEqual(t.drawn, []); t.wake(None); self.assertFalse(t.isVisible() or t.eye.isActive())
 
 
+class GuardTest(unittest.TestCase):
+    """Nothing stays on the screen when the game is not seen. With real windows: check_ghost.py"""
+    def test_seen(self):
+        import win
+        U = mock.Mock(wraps=win.u); U.WindowFromPoint = lambda p: None; U.GetAncestor = lambda h, k: n.pop(0); r = (0, 0, 1920, 1080)
+        with mock.patch.object(win, 'u', U), mock.patch.object(win, 'own', lambda h: h == 5):
+            for at, front, menu, ok in (([7, 7, 7], 7, False, True), ([7, 9, 7], 7, False, True), ([9, 9, 7], 7, False, False), ([9, 9, 9], 7, False, False), ([5, 5, 7], 7, False, True), ([None, None, 7], 7, False, True), ([7, 7, 7], 9, False, False), ([5, 7, 7], 5, True, True), ([9, 9, 9], 9, True, False)):
+                n = list(at); U.GetForegroundWindow = lambda: front; self.assertEqual(win.on_screen(7, r, menu), ok, (at, front, menu))
+            self.assertFalse(win.on_screen(7, None))
+
+    def test_taken_away_at_once(self):
+        """Before the worker notices, and what it still sends afterwards is not drawn. Windows brought back by others are hidden again."""
+        o, st = HoverTest().cards(); see = [True]; g = overlay.Guard(lambda: see[0], lambda: o.update_state(None, {}) if o.st else None, [o, *o.keys.values()], lambda m: told.append(m)); told = []
+        native = set(); hidden = []
+        with mock.patch.object(overlay.win, 'u', mock.Mock(IsWindowVisible=lambda h: h in native, ShowWindow=lambda h, c: (hidden.append((h, c)), native.discard(h)))):
+            g.tick(); self.assertTrue(o.isVisible()); self.assertIs(g.passes(st), st); see[0] = False; g.tick(); self.assertFalse(o.isVisible() or any(k.isVisible() for k in o.keys.values())); self.assertIsNone(g.passes(st)); self.assertEqual((hidden, told), ([], []))
+            native.add(int(o.winId())); g.tick(); g.tick(); self.assertEqual((hidden, len(told)), ([(int(o.winId()), 0)], 1)); see[0] = True; o.update_state(g.passes(st), o.rates); native.add(int(o.winId())); g.tick(); self.assertTrue(o.isVisible()); self.assertEqual(len(hidden), 1); o.update_state(None, {})
+
+    def test_worker(self):
+        w = HoverTest().worker(); self.assertFalse(w.visible()); w.game = 7
+        with mock.patch.object(worker.win, 'rect', lambda h: (0, 0, 1920, 1080)), mock.patch.object(worker.win, 'on_screen', lambda h, r, p: (h, p) == (7, True)): self.assertFalse(w.visible()); w.preview = True; self.assertTrue(w.visible()); w.enabled = False; self.assertFalse(w.visible())
+
+
 class StatTest(unittest.TestCase):
     """Lines of an item description -> stats of the trade site, with the table that is shipped with the program."""
     @classmethod

@@ -8,7 +8,7 @@ from PySide6.QtCore import QAbstractNativeEventFilter, QObject, Qt, QTimer, Sign
 from PySide6.QtGui import QAction, QActionGroup, QIcon
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QLabel, QMenu, QMessageBox, QSystemTrayIcon, QVBoxLayout
 from hover import Hover
-from overlay import Overlay, Tags
+from overlay import Guard, Overlay, Tags
 from panel import Panel
 from paths import APP, DATA, FROZEN, LOGS, ROOT
 from text import t as T
@@ -209,11 +209,12 @@ def main():
         text.use(cfg['language'] if cfg['language'] in ('th', 'en') else ee2_settings().get('language') or game_language() or 'auto'); QMessageBox.information(None, NAME, T('already')); return
     run = resolve(cfg); log(f'start {VERSION}: league={run["league"]} language={run["language"]} ee2={"found" if run["ee2_dir"] else "not found"} frozen={FROZEN}')
     bus = Bus(); ov = Overlay(run); wk = Worker(run, bus.state.emit, log); price = lambda n: (lambda i: i and (i['value'], i['kind'] != 'x'))(wk.prices.by_name.get(n)); tags = Tags(ov, wk.follow, price)
-    bus.state.connect(lambda s: (ov.update_state(s, wk.prices.rates if wk.prices else {}), tags.wake(s)))
+    draw = lambda s: (ov.update_state(s, wk.prices.rates if wk.prices else {}), tags.wake(s))
     tray = QSystemTrayIcon(QIcon(os.path.join(APP, 'overlay.ico'))); menu = Menu(); found = ['']
     ov.probe, ov.nudge = wk.over_item, wk.nudge.set
     market = Market(lambda: wk.prices.league, bus.trade.emit, log, os.path.join(DATA, 'trade_wait.json')); card = Panel(ov, market, lambda: wk.prices, run); eye = Hover(wk, bus.hover.emit, run, log)
     bus.hover.connect(lambda d: card.open(d) if isinstance(d, dict) else card.clicked(d == 'shop') if d else card.leave()); bus.trade.connect(card.answer); eye.inside = lambda: card.isVisible() and card.near == 0; card.held = eye.holds; ov.hold = card.isVisible
+    guard = Guard(wk.visible, lambda: draw(None) if ov.st or tags.view else None, [ov, tags, card, *ov.keys.values()], log); bus.state.connect(lambda s: draw(guard.passes(s))); guard.start()
 
     def toggle(): wk.enabled = not wk.enabled; act_on.setChecked(wk.enabled); wk.nudge.set()
 
