@@ -199,7 +199,9 @@ class Panel(QWidget):
 
     def _rows(self, o, hit, say, wide, button, y):
         s, w = self.s, WIDE; o.append(lambda p, y=y: p.fillRect(QRectF(14, y, w - 28, 1), LINE)); y += 7
+        spare = sum(r['more'] and not r['on'] for r in s['rows'])                       # hardly ever matter: only on demand
         for n, r in enumerate(s['rows']):
+            if r['more'] and not r['on'] and not s.get('all'): continue
             on = r['on'] and not r.get('dead'); lab = T(r['label']) if r.get('own') else r['label']; vals = r['value'] is not None and r['better'] and not r.get('dead') and not r.get('const'); room = w - 28 - 24 - (102 if vals else 0)
             if r.get('own') and r['value'] is not None: lab += f' {r["value"]:g}'
             two = wide(lab, 12) > room; h = 34 if two else 22; full = QRectF(8, y, w - 16 - (102 if vals else 0), h)
@@ -220,7 +222,11 @@ class Panel(QWidget):
             t = r['label'] if r['key'] == 'base' else T(r['label']); bw = wide(t, 11.5) + 18
             if x + bw > w - 14: x = 14; y += 26
             x = button(x, y, t, ('flag', n), r['on'])
-        y += 28
+        if spare:
+            t = T('fewer') if s.get('all') else T('more', spare)
+            if x + wide(t, 11.5) + 18 > w - 14: x = 14; y += 26
+            button(x, y, t, ('all',)); x += 1
+        y += 28 if s['flags'] or spare else 0
         if can > 1:
             k = min(s['need'], can); say(14, y, 200, 20, T('at_least', k, can), 12, INK if k < can else DIM); X = 20 + wide(T('at_least', k, can), 12)
             for t, d in (('−', -1), ('+', 1)): q = QRectF(X, y, 20, 20); act = ('need', d); hit.append((q, act)); o.append(lambda p, q=q, act=act: p.fillRect(q, LIT if self.under == act else SOFT)); say(X + 5.5, y, 16, 19, t, 13, INK); X += 23
@@ -315,6 +321,7 @@ class Panel(QWidget):
         elif k == 'step': self.step(act[1], act[2])
         elif k == 'own':                                                     # the number itself: exactly this roll, any value, back to the start
             r = s['rows'][act[1]]; m = 'max' if r['better'] < 0 else 'min'; r[m] = None if r[m] == r['value'] else r['value']; r['changed'] = True; r['on'] = True; self.change()
+        elif k == 'all': s['all'] = not s.get('all'); self.redo()
         elif k == 'flag': s['flags'][act[1]]['on'] ^= True; self.change()
         elif k == 'need': s['need'] = max(0, min(trade.able(s), min(s['need'], trade.able(s)) + act[1])); self.change()
         elif k == 'again': s['relax'] = False; self.ask(True)

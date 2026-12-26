@@ -39,12 +39,13 @@ py -3.12 -m venv .venv
 | `app/ground.py`, `ocr.py`, `names.py` | labels on the ground: finding and reading them |
 | `app/follow.py`, `wgc.py` | keeps the prices beside moving labels: fast screen pictures and label tracking |
 | `app/hover.py`, `tooltip.py`, `stats.py` | the item under the mouse: finds its description, reads it, matches the stats of the trade site |
-| `app/trade.py`, `panel.py` | price check: search conditions, request limits, the card |
+| `app/rules.py` | which conditions a price check starts with: the same as in Exiled Exchange 2 |
+| `app/trade.py`, `panel.py` | price check: the search, request limits, the card |
 | `app/store.py` | remembered tabs, history, export |
 | `app/overlay.py`, `main.py`, `text.py` | drawing, tray menu, Thai and English texts |
 
 ออกรุ่นใหม่ / New release: change `VERSION` in `app/version.py` and `tools/release-notes.md`, then push a tag `vX.Y.Z`. GitHub builds the installer.
-รายชื่อไอเทมสำรอง / Fallback item names: `python tools/make_names.py <EE2 folder>`, stat texts: `python tools/make_stats.py <EE2 folder>`.
+รายชื่อไอเทมสำรอง / Fallback item names: `python tools/make_names.py <EE2 folder>`, stat texts: `python tools/make_stats.py <EE2 folder>`, tiers: `python tools/make_tiers.py <files of Path of Building>`.
 
 Third-party work: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). Fan project, not affiliated with Grinding Gear Games, poe.ninja or Exiled Exchange 2.
 

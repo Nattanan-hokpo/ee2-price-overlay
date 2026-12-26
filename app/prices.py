@@ -50,7 +50,7 @@ def rolls(l):
     for m in [*l.get('implicitModifiers', []), *l.get('explicitModifiers', []), *l.get('grantedSkillModifiers', [])]:
         t = re.sub(r'\[(?:[^\[\]|]*\|)?([^\[\]]*)\]', r'\1', m.get('text', '')); r = [tuple(sorted((one(a) * k, one(b or a) * k))) for sg, a, b in re.findall(r'([-+]?)\(?(-?\d[\d,]*(?:\.\d+)?)(?:-(-?\d[\d,]*(?:\.\d+)?)\))?', t) for k in [-1 if sg == '-' else 1]]
         if m in l.get('grantedSkillModifiers', []): t = 'Grants Skill: ' + t
-        if r: out[plain(re.sub(r'\((-?\d[\d,.]*)--?\d[^()]*\)', r'\1', t))] = [sum(x[0] for x in r) / len(r), sum(x[1] for x in r) / len(r)]
+        if r: out[plain(re.sub(r'\((-?\d[\d,.]*)--?\d[^()]*\)', r'\1', t))] = [sum(x[0] for x in r) / len(r), sum(x[1] for x in r) / len(r), r]          # r: number by number
     return out
 
 

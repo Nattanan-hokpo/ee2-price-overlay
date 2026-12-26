@@ -117,7 +117,7 @@ def tone(c):
     if r > 1.3 * g and g > 1.8 * b and r < 215: return 'story'          # brown: nothing of interest from here on
     if r > 1.7 * max(g, b): return 'state'                              # red: corrupted, unidentified, ...
     if b > 1.15 * r and b > 170: return 'enchant'                        # light blue: runes and enchantments
-    return 'plain' if max(r, g, b) - min(r, g, b) < 28 else 'other'       # grey and white: properties, help / fractured, desecrated, ...
+    return 'plain' if max(r, g, b) - min(r, g, b) < 28 else 'gold' if r > g > b else 'other'       # grey and white: properties, help / fractured / desecrated, ...
 
 
 def cut(img, b, dx=6, dy=6): return img[max(0, b[1] - dy):b[3] + dy, max(0, b[0] - dx):b[2] + dx]
@@ -149,7 +149,8 @@ class Reader:
     """The picture of a description -> what it says."""
     def __init__(self, ocr, stats, table, index, lang):
         self.ocr, self.stats, self.bases, self.uniques, self.index = ocr, stats, table['bases'], table['uniques'], index          # index: names.NameIndex
-        self.nb = {norm(k): k for k in self.bases}; self.nu = {norm(k): k for k in self.uniques}; self.lang = lang; self.odd = []; self.wanted = set(CATEGORY)
+        self.nb = {**{k: r for k, r in getattr(index, 'exact', {}).items() if r in self.bases}, **{norm(k): k for k in self.bases}}          # also as the game calls them in Thai: tablets, waystones
+        self.nu = {norm(k): k for k in self.uniques}; self.lang = lang; self.odd = []; self.wanted = set(CATEGORY)
 
     def _near(self, s, d, least=.8):
         k = norm(s)
@@ -197,27 +198,27 @@ class Reader:
         for (b, k), s in zip(L, txt):
             if y is not None and _ruled(img, t['cx'], y, b[1]): parts.append([])
             parts[-1].append((s, k)); y = b[3]
-        NOTE = re.compile(r'\s*\W?\s*(b/o|price)\s*\d'); it.update(props={}, mods=[], corrupted=False, identified=True, mirrored=False, sanctified=False); mods, need = [], False
+        NOTE = re.compile(r'\s*\W?\s*(b/o|price)\s*\d'); it.update(props={}, mods=[], corrupted=False, twice=False, unid_tier=None, identified=True, mirrored=False, sanctified=False); mods, need = [], False
         for i, part in enumerate(parts):
             rest = []
             for s, k in part:
                 if NOTE.match(s): continue                                           # what the seller asks for
                 p = self._prop(s)
                 if p and p[0] == 'need': need = True; it['props']['level'] = p[1]
-                elif p and p[0] in ('corrupted', 'mirrored', 'sanctified', 'unidentified'): it.update({'identified': False} if p[0] == 'unidentified' else {p[0]: True})
+                elif p and p[0] in STATES: it.update({'identified': False, 'unid_tier': p[1] if p[1] is not True else None} if p[0] == 'unidentified' else dict(corrupted=True, twice=True) if p[0] == 'twice' else {p[0]: True})
                 elif p and (i == 0 or not need and k == 'plain'): it['props'].setdefault(*p)
                 elif p and p[0] == 'ilvl': it['props'].setdefault(*p)
-                elif k in ('mod', 'enchant', 'other') and (i or k == 'mod' and self.stats.find(s)[0] > .85): rest.append((s, k))
+                elif k in ('mod', 'enchant', 'gold', 'other') and (i or k == 'mod' and self.stats.find(s)[0] > .85): rest.append((s, k))
             if rest: mods.append(rest)
         blue = [m for m in mods if any(k != 'enchant' for _, k in m) and not all(self._skill(s) for s, _ in m)]
         c = it['cls']; tags = {c, it['name'], 'Shield' if c in ('CrestShield', 'Targe') else '', 'Unique' if it['rarity'] == 'unique' else '', 'ARMOUR' if c in ARMOUR else 'WEAPON' if c in WEAPON else ''}
         turn = lambda s: re.sub(r'^(.*?:)\s*(?:เลเวล|Level)\s*(\d+)\s+(.*?)(?:\s*\([^()]*\))?$', lambda m: f'{m[1]} {m[3]} เลเวล {m[2]}' if self.lang == 'th' else m[0], s)
         for m in mods:
-            for kind in ('skill', 'enchant', 'other', 'mod'):
+            for kind in ('skill', 'enchant', 'gold', 'other', 'mod'):
                 part = [turn(s) if kind == 'skill' else s for s, k in m if (kind == 'skill') == self._skill(s) and (kind == 'skill' or k == kind)]
                 if not part: continue
                 if kind == 'mod': want = ('implicit', 'explicit') if len(blue) > 1 and m is blue[0] or it['rarity'] == 'normal' else ('explicit', 'implicit')
-                elif kind == 'other': want = ('fractured', 'desecrated', 'crafted', 'explicit')
+                elif kind in ('gold', 'other'): want = ('fractured', 'desecrated', 'crafted', 'explicit') if kind == 'gold' else ('desecrated', 'fractured', 'crafted', 'explicit')
                 else: want = ('skill',) if kind == 'skill' else ('crafted', 'enchant', 'rune', 'implicit') if any(k == 'mod' for _, k in m) else ('rune', 'enchant', 'implicit', 'crafted')          # light blue among the others: made by the player
                 for q in self.stats.lines(part, tags, want):
                     ids = self.stats.stats[q['stat']][2] if q['stat'] is not None else {}
@@ -263,7 +264,7 @@ class Reader:
         k = norm(re.sub(r'[+-]?\d[\d.,]*%?', '', a) if not c else a); m = difflib.get_close_matches(k, LABELS, 1, .78) if len(k) > 3 else []
         if not m: return None
         key = LABELS[m[0]]; v = [float(x.replace(',', '')) for x in re.findall(r'\d[\d,]*(?:\.\d+)?', b if c else s)]
-        if key in ('corrupted', 'mirrored', 'sanctified', 'unidentified'): return (key, True) if len(k) < 1.4 * len(m[0]) and not v else None
+        if key in STATES: return (key, int(v[0]) if v else True) if len(k) < 1.4 * len(m[0]) and (not v or key == 'unidentified') else None          # 'Unidentified (Tier 3)'
         if key == 'need': return key, float(re.search(r'\d+', b)[0]) if v and re.search('เลเวล|level', b, re.I) else 0.
         if not v: return None
         return key, sum(v[:2]) / 2 if key in ('pd', 'ed', 'fd', 'cd', 'ld', 'xd') and len(v) > 1 else v[0]
@@ -271,9 +272,10 @@ class Reader:
 
 ARMOUR = {'Body Armour', 'Helmet', 'Gloves', 'Boots', 'Shield', 'Focus', 'Buckler', 'CrestShield', 'Targe'}
 WEAPON = {'Two Hand Mace', 'Warstaff', 'Spear', 'Bow', 'One Hand Mace', 'Crossbow', 'Talisman', 'Two Hand Sword', 'Dagger', 'One Hand Sword', 'Staff', 'Flail', 'Wand', 'Two Hand Axe', 'One Hand Axe', 'Sceptre', 'Claw'}
+STATES = ('corrupted', 'twice', 'mirrored', 'sanctified', 'unidentified')
 LABELS = {norm(k): v for v, ks in dict(
     quality=('ค่าคุณภาพ', 'Quality'), ar=('ค่าเกราะ', 'Armour'), ev=('อัตราการหลบหลีก', 'Evasion Rating'), es=('โล่พลังงาน', 'Energy Shield'), ward=('วอร์ดอักขระ', 'Runic Ward'), block=('โอกาสบล็อค', 'Block chance'),
     spirit=('พลังวิญญาณ', 'Spirit'), pd=('ความเสียหายกายภาพ', 'Physical Damage'), ed=('ความเสียหายธาตุ', 'Elemental Damage'), fd=('ความเสียหายไฟ', 'Fire Damage'), cd=('ความเสียหายน้ำแข็ง', 'Cold Damage'),
     ld=('ความเสียหายสายฟ้า', 'Lightning Damage'), xd=('ความเสียหายเคออส', 'Chaos Damage'), crit=('โอกาสปะทะคริติคอล', 'Critical Hit Chance'), aps=('จำนวนครั้งการโจมตีต่อวินาที', 'Attacks per Second'),
     ilvl=('เลเวลไอเทม', 'Item Level'), area=('ด่านเลเวล', 'Area Level'), stack=('ขนาดกอง', 'Stack Size'), gem=('เลเวล', 'Level'), tier=('ระดับศิลานำทาง', 'Waystone Tier'), need=('ต้องการ', 'Requires'),
-    corrupted=('มีมลทิน', 'Corrupted', 'มีมลทินคู่', 'Twice Corrupted'), mirrored=('ถูกสะท้อน', 'Mirrored'), sanctified=('พิสุทธิ์', 'Sanctified'), unidentified=('ยังไม่ได้ตรวจสอบ', 'Unidentified')).items() for k in ks}
+    corrupted=('มีมลทิน', 'Corrupted'), twice=('มีมลทินคู่', 'Twice Corrupted'), mirrored=('ถูกสะท้อน', 'Mirrored'), sanctified=('พิสุทธิ์', 'Sanctified'), unidentified=('ยังไม่ได้ตรวจสอบ', 'Unidentified')).items() for k in ks}

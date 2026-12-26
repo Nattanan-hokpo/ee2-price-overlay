@@ -1,9 +1,11 @@
 EE2 Price Overlay uses the work of others:
 
-- Item names and stat texts (app/names_base.json, app/stats_base.json.gz) come from Exiled Exchange 2, https://github.com/Kvan7/Exiled-Exchange-2 , a fork of
-  Awakened PoE Trade, under the MIT License:
+- Item names and stat texts (app/names_base.json, app/stats_base.json.gz) and the rules for the conditions of a price check (app/rules.py) come from
+  Exiled Exchange 2, https://github.com/Kvan7/Exiled-Exchange-2 , a fork of Awakened PoE Trade. The tiers of the modifiers (app/tiers.json.gz) come from
+  Path of Building (PoE2), https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2 . Both are under the MIT License:
 
     Copyright (c) 2020 Alexander Drozdov
+    Copyright (c) 2016 David Gowor
 
     Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
     documentation files (the "Software"), to deal in the Software without restriction, including without limitation the

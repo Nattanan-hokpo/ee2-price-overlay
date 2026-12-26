@@ -2,9 +2,9 @@
 import gzip, http.server, json, os, pathlib, sys, tempfile, threading, time, unittest
 from unittest import mock
 HOME = os.environ['EE2PO_HOME'] = tempfile.mkdtemp(prefix='ee2po-test-'); os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app')); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2, numpy as np
-import hover, main, names, overlay, panel, panels, paths, prices, stats, store, text, tooltip, trade, worker
+import ee2, hover, main, names, overlay, panel, panels, paths, prices, rules, stats, store, text, tooltip, trade, worker
 
 VALUE = {'Divine Orb': 1., 'Chaos Orb': .04, 'Exalted Orb': .0034}
 val = lambda d: sum(VALUE[k] * n for k, n in d.items())
@@ -441,8 +441,8 @@ class StatTest(unittest.TestCase):
 
     def test_rolls(self):
         l = dict(explicitModifiers=[dict(text='(80-100)% increased [Evasion|Evasion] Rating'), dict(text='-(20-10)% to [Resistances|Cold Resistance]'), dict(text='30% increased [LightRadius|Light Radius]'), dict(text='Adds (1-3) to (5-9) Damage')], grantedSkillModifiers=[dict(text='Level (7-20) Radiance')])
-        r = prices.rolls(l); self.assertEqual(r[stats.plain('#% increased Evasion Rating')], [80, 100]); self.assertEqual(r[stats.plain('#% to Cold Resistance')], [-20, -10]); self.assertEqual(r[stats.plain('#% increased Light Radius')], [30, 30])
-        self.assertEqual(r[stats.plain('Adds # to # Damage')], [3, 6]); self.assertEqual(r[stats.plain('Grants Skill: Level # Radiance')], [7, 20])
+        r = prices.rolls(l); self.assertEqual(r[stats.plain('#% increased Evasion Rating')][:2], [80, 100]); self.assertEqual(r[stats.plain('#% to Cold Resistance')][:2], [-20, -10]); self.assertEqual(r[stats.plain('#% increased Light Radius')][:2], [30, 30])
+        self.assertEqual(r[stats.plain('Adds # to # Damage')], [3, 6, [(1, 3), (5, 9)]]); self.assertEqual(r[stats.plain('Grants Skill: Level # Radiance')][:2], [7, 20])
 
 
 class TooltipTest(unittest.TestCase):
@@ -548,14 +548,43 @@ class TradeTest(unittest.TestCase):
         s['need'] = 2; g = trade.query(s)['query']['stats'][1]; self.assertEqual((g['type'], g['value'], len(g['filters'])), ('count', dict(min=2), 3))
 
     def test_rare(self):
-        s = trade.plan(self.item('rare', name='Doom Grip'), self.i); r = {x['key']: x for x in s['rows']}; self.assertEqual((r['res']['value'], r['res']['on'], r['m0']['on'], r['m1']['on']), (58, True, False, False)); q = trade.query(s)['query']
-        self.assertNotIn('name', q); self.assertEqual(q['filters']['type_filters']['filters'], dict(category=dict(option='armour.gloves'), rarity=dict(option='nonunique'))); self.assertIn('es', q['filters']['equipment_filters']['filters'])
+        s = trade.plan(self.item('rare', name='Doom Grip'), self.i); r = {x['key']: x for x in s['rows']}; e = r['total_elemental_resistance']; self.assertEqual((e['value'], e['on'], r['total_life']['on'], r['m2']['on'], r['es']['value']), (58, True, True, False, 32)); q = trade.query(s)['query']          # as with 20% quality
+        self.assertNotIn('name', q); self.assertEqual(q['filters']['type_filters']['filters'], dict(category=dict(option='armour.gloves'), rarity=dict(option='nonunique'))); self.assertIn('es', q['filters']['equipment_filters']['filters']); self.assertFalse('m0' in r or 'm1' in r)          # counted in the total
         self.assertIsNone(trade.plan(self.item('currency', cls='Currency'), self.i))
+
+    def test_like_ee2(self):
+        """The same conditions as Exiled Exchange 2, for the answers its own code gave. A picture does not show the tiers: where two modifiers became one line, a minimum may be a little off."""
+        self.item(); n = off = 0
+        for e in ee2.load():
+            d = e['item']; it = ee2.item(d, self.i); s = trade.plan(it, self.i, d.get('info')); q, w, have = ee2.plain(trade.query(s)), e['query'], ee2.rows(s); n += 1
+            if s['own']: q.pop('stats'); w.pop('stats')
+            if json.loads(json.dumps(q)) == w and have == e['rows']: continue
+            off += 1; self.assertEqual((have.keys(), q['filters'].keys(), [x[1] for x in q.get('stats', [])]), (e['rows'].keys(), w['filters'].keys(), [x[1] for x in w.get('stats', [])]), d['base'])
+            for k, v in have.items():
+                for a, b in zip(v, e['rows'][k]): self.assertEqual(a[2], b[2]); self.assertAlmostEqual(a[0] or 0, b[0] or 0, delta=1.01 + .13 * abs(b[0] or 0), msg=(d['base'], k))
+        self.assertGreater(n, 250); self.assertLess(off, .06 * n)
+
+    def test_rounding(self):
+        """Down to whole numbers, small ones with decimals, never below the worst roll of the tier."""
+        for a, b in (((112, 100, 119, 1), (100, None)), ((38, 36, 40, 1), (36, None)), ((100, None, None, 1), (90, None)), ((1.55, 1.11, 2.1, 1, 2), (1.45, None)), ((-15, -20, -12, -1), (None, -13)), ((18, 15, 15, 0), (18, 18)), ((1.38, None, None, 1, True), (1.24, None))): self.assertEqual(rules.limits(*a), b, a)
+
+    def test_tiers(self):
+        t = rules.Tiers(); life, both = 3299347043, t.split('Ruby Ring', {3299347043: [112.]}); self.assertEqual(both[0][life][:2], ([100], [119])); self.assertEqual(len(both[1]), 1); self.assertIsNone(t.split('Ruby Ring', {life: [9999.]})[0][life]); self.assertIsNone(t.split('No Such Base', {life: [112.]})[0][life])
+        self.assertAlmostEqual(rules._chance([(1, 6), (1, 6)], 7), 1 / 6); self.assertEqual(t.implicit('Ruby Ring', [stats.plain('#% to Fire Resistance')], [25.]), ([20], [30]))
+        with mock.patch.object(rules.gzip, 'open', side_effect=OSError): self.assertEqual(rules.Tiers('x').split('Ruby Ring', {life: [112.]})[0], {life: None})          # without the table: only the 10%
+
+    def test_nothing_ticked(self): self.jewel()
+
+    def jewel(self):
+        """Jewels: EE2 leaves the choice to the player. Its own lines count then, a third may be missing."""
+        m = self.item() and self.i.lines(['Minions deal 12% increased Damage', '12% increased Spell Damage', 'Minions have 4% increased Attack and Cast Speed', 'Minions have 20% increased Critical Damage Bonus'], (), ('explicit',))
+        for q in m: q['kind'] = 'explicit'; q['ids'] = self.i.stats[q['stat']][2]['explicit']
+        s = trade.plan(self.item('rare', name='Doom Shine', base='Sapphire', cls='Jewel', mods=m, props=dict(ilvl=80.)), self.i); self.assertEqual((s['own'], s['need'], trade.able(s), [r['key'] for r in s['rows'] if r['on']]), (True, 3, 4, ['m0', 'm1', 'm2', 'm3'])); return s
 
     def test_plain(self):
         """White gear is searched as white gear, and what poe.ninja does not list by its name alone."""
         it = self.item('normal', name='Sombre Gloves', mods=[], props=dict(es=27., ilvl=80.)); self.assertTrue(trade.gear(it)); s = trade.plan(it, self.i); f = trade.query(s)['query']; self.assertTrue(s['auto']); self.assertEqual((f['type'], f['filters']['type_filters']['filters']), ('Sombre Gloves', dict(rarity=dict(option='normal'), ilvl=dict(min=80.))))
-        k = self.item('currency', name='Inscribed Ultimatum', base='Inscribed Ultimatum', cls='MiscMapItem', mods=[], props=dict(area=75.)); self.assertFalse(trade.gear(k)); f = trade.query(trade.plan(k, self.i))['query']; self.assertEqual((f['type'], f['filters']['misc_filters']['filters']), ('Inscribed Ultimatum', dict(area_level=dict(min=75.)))); self.assertNotIn('type_filters', f['filters'])
+        k = self.item('currency', name='Inscribed Ultimatum', base='Inscribed Ultimatum', cls='MiscMapItem', mods=[], props=dict(area=75.)); self.assertFalse(trade.gear(k)); f = trade.query(trade.plan(k, self.i))['query']; self.assertEqual((f['type'], f['filters']['misc_filters']['filters']), ('Inscribed Ultimatum', dict(area_level=dict(min=75, max=75.)))); self.assertNotIn('type_filters', f['filters'])
 
     def test_searches_by_itself(self):
         """Not too many in five minutes, fewer in a shop; and a pause holds for all of the site."""
@@ -593,7 +622,7 @@ class TradeTest(unittest.TestCase):
 
     def test_market(self):
         """Asks for less when hardly anything is found, remembers the answer, and a newer question replaces an older one."""
-        told, asked = [], []; m = trade.Market(lambda: 'L', lambda k, a: told.append((k, a)), lambda *_: None); s = trade.plan(self.item(), self.i); s['relax'] = True; first = s['need']
+        told, asked = [], []; m = trade.Market(lambda: 'L', lambda k, a: told.append((k, a)), lambda *_: None); s = self.jewel(); s['relax'] = True; first = s['need']
 
         def call(lim, path, body=None):
             asked.append(path)

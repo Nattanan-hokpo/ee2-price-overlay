@@ -1,2 +1,2 @@
-VERSION = '1.5.1'
+VERSION = '1.6.0'
 REPO = 'Nattanan-hokpo/ee2-price-overlay'          # where releases are looked up

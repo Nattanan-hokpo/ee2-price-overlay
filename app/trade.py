@@ -3,20 +3,18 @@
 The site allows a number of searches per minute for each internet address, shared with the website and Exiled Exchange 2. Its answers say how many are
 left; this program stays below that and waits when there are too few."""
 import calendar, collections, copy, json, re, statistics, threading, time, urllib.error, urllib.parse, urllib.request
-from stats import plain
+import rules
 from version import VERSION
 
 SITE = 'https://www.pathofexile.com/'
 UA = {'User-Agent': f'price-overlay/{VERSION} (desktop tool)', 'Accept': 'application/json', 'Content-Type': 'application/json'}
 CATEGORY = {'Amulet': 'accessory.amulet', 'Belt': 'accessory.belt', 'Ring': 'accessory.ring', 'Body Armour': 'armour.chest', 'Boots': 'armour.boots', 'Gloves': 'armour.gloves', 'Helmet': 'armour.helmet',
-            'Quiver': 'armour.quiver', 'Shield': 'armour.shield', 'Targe': 'armour.targe', 'CrestShield': 'armour.crestshield', 'Focus': 'armour.focus', 'Buckler': 'armour.buckler', 'Bow': 'weapon.bow',
+            'Quiver': 'armour.quiver', 'Shield': 'armour.towershield', 'Targe': 'armour.targe', 'CrestShield': 'armour.crestshield', 'Focus': 'armour.focus', 'Buckler': 'armour.buckler', 'Bow': 'weapon.bow',
             'Claw': 'weapon.claw', 'Dagger': 'weapon.dagger', 'One Hand Axe': 'weapon.oneaxe', 'One Hand Mace': 'weapon.onemace', 'One Hand Sword': 'weapon.onesword', 'Sceptre': 'weapon.sceptre',
             'Staff': 'weapon.staff', 'Two Hand Axe': 'weapon.twoaxe', 'Two Hand Mace': 'weapon.twomace', 'Two Hand Sword': 'weapon.twosword', 'Wand': 'weapon.wand', 'Warstaff': 'weapon.warstaff',
-            'Crossbow': 'weapon.crossbow', 'Spear': 'weapon.spear', 'Flail': 'weapon.flail', 'Talisman': 'weapon.talisman', 'Flask': 'flask', 'Charm': 'flask.charm', 'Jewel': 'jewel', 'TowerAugment': 'map.tablet',
-            'Map': 'map.waystone', 'Relic': 'sanctum.relic'}
+            'Crossbow': 'weapon.crossbow', 'Spear': 'weapon.spear', 'Flail': 'weapon.flail', 'TrapTool': 'weapon.trap', 'Talisman': 'weapon.talisman', 'Flask': 'flask', 'Charm': 'flask.charm', 'Jewel': 'jewel', 'TowerAugment': 'map.tablet',
+            'Map': 'map', 'Relic': 'sanctum.relic'}
 SOLD = {'MiscMapItem', 'MapFragment', 'PinnacleKey', 'VaultKey', 'BrequelFruit', 'ExpeditionLogbook', 'Incubator', 'AssassinCoin', 'Breachstone'}          # no gear, sold one by one: searched by name when poe.ninja has no price
-ELEMENTS = ('#% to Fire Resistance', '#% to Cold Resistance', '#% to Lightning Resistance')
-LOCAL = dict(weapon=('Attack Speed', 'Physical Damage', 'Fire Damage', 'Cold Damage', 'Lightning Damage', 'Chaos Damage', 'Critical Hit Chance'), armour=('Armour', 'Evasion', 'Energy Shield'))
 MONEY = {'transmute': 'Orb of Transmutation', 'aug': 'Orb of Augmentation', 'chance': 'Orb of Chance', 'alch': 'Orb of Alchemy', 'chaos': 'Chaos Orb', 'vaal': 'Vaal Orb', 'regal': 'Regal Orb', 'exalted': 'Exalted Orb',
          'divine': 'Divine Orb', 'annul': 'Orb of Annulment', 'artificers': "Artificer's Orb", 'fracturing-orb': 'Fracturing Orb', 'mirror': 'Mirror of Kalandra', 'hinekoras-lock': "Hinekora's Lock",
          'scrap': "Armourer's Scrap", 'whetstone': "Blacksmith's Whetstone", 'etcher': "Arcanist's Etcher", 'bauble': "Glassblower's Bauble", 'gcp': "Gemcutter's Prism", 'wisdom': 'Scroll of Wisdom'}
@@ -31,79 +29,78 @@ def gear(it): return it['rarity'] in ('unique', 'rare', 'magic', 'normal') and i
 
 
 # ---- which conditions ------------------------------------------------------------------------------------------
-def _row(key, label, value=None, on=True, ids=(), rng=None, better=1, step=1, **more):
-    """One condition that can be switched. rng: (lowest, highest roll) when it is known."""
-    r = dict(key=key, label=label, value=value, on=on, ids=list(ids), rng=rng, better=better, step=step, min=None, max=None, **more)
-    if value is not None and better:
-        span = rng[1] - rng[0] if rng else abs(value); cut = .1 * span; f = 10 if step < 1 else 1
-        if better > 0: r['min'] = int((value - cut) * f + (.999 if value - cut > 0 else 0) if not rng else (value - cut) * f + .999) / f; r['min'] = min(r['min'], value)
-        else: r['max'] = max(value, int((value + cut) * f) / f)
-    return r
+def row(key, label, value=None, on=True, ids=(), rng=None, better=1, step=1, min=None, max=None, more=False, **k):
+    """One condition that can be switched. rng: (lowest, highest roll) of a unique. better: 1 = higher values, -1 = lower ones. more: only shown on demand"""
+    return dict(key=key, label=label, value=value, on=on, ids=list(ids), rng=rng, better=better, step=step, min=min, max=max, more=more, **k)
+
+
+POINTS = {'Inscribed Ultimatum': (75, 60, 1), 'Djinn Barya': (75, 60, 45, 1)}          # from which level a trial gives more
+_tiers = None
+
+
+def _exact(key, label, value, group, on=True, top=None, more=False): return row(key, label, value, on, min=value, max=top, more=more, prop=key, group=group, own=True)
 
 
 def plan(it, stats, info=None):
     """it: from tooltip.Reader. stats: stats.StatIndex. info: the entry of a unique on poe.ninja (its 'mods' are the possible rolls).
-    -> dict(rows, need, auto) of the search, None when the item is not searched for (currency, gems)"""
-    k, cls = it['rarity'], it['cls']; cat = CATEGORY.get(cls); uniq = k == 'unique'; known = it['identified']
+    -> dict(rows, need, auto) of the search with the conditions Exiled Exchange 2 starts with, None when the item is not searched for (currency, gems)"""
+    global _tiers
+    k, cls, p = it['rarity'], it['cls'], it['props']; cat = CATEGORY.get(cls); uniq = k == 'unique'; known = it['identified']
     if cls in SOLD:
-        a = it['props'].get('area'); r = [dict(_row('area', 'area', a, prop='area_level', group='misc_filters', own=True), min=a)] if a else []
-        return dict(name=None, base=it['base'], cat=None, unique=False, plain=False, rows=r, flags=[], need=0, auto=True)
+        a = p.get('area'); t = POINTS.get(it['base']); r = [_exact('area_level', 'area', a if not t else next(x for x in t if a >= x or x == 1), 'misc_filters', top=a if t else None)] if a else []
+        if r: r[0]['value'] = a
+        return dict(name=None, base=it['base'], cat=None, unique=False, rarity=None, rows=r, flags=[], need=0, auto=True, own=False, misc={}, never=[])
     if not gear(it): return None
-    rows, rolls, res = [], (info or {}).get('mods') or {}, []; weapon, armour = cat.startswith('weapon'), cat.startswith('armour') and cls != 'Quiver'; tablet = cls in ('TowerAugment', 'Map')
-    for n, m in enumerate(it['mods']):
-        if m['stat'] is None: rows.append(_row(f'm{n}', m['text'], on=False, better=0, dead=True)); continue
-        ref, better, _, option, inv = stats.stats[m['stat']]; v = m['values']; v = sum(v) / len(v) if v else None; val = m['kind'] != 'rune'
-        fix = stats.rows[m['row']][2] is not None and '#' not in stats.rows[m['row']][0]
-        if v is not None and (m['negate'] != 0) != (inv != 0): v = -v
-        rng = next(((-rolls[p][1], -rolls[p][0]) if (neg != 0) != (inv != 0) else tuple(rolls[p]) for p, neg in stats.english.get(m['stat'], ()) if p in rolls), None)
-        if rng and v is not None and not rng[0] - .01 <= v <= rng[1] + .01: rng = None                             # quality, corruption, another variant
-        const = uniq and (v is None or fix or rng is not None and rng[0] == rng[1])
-        on = val and bool(m['ids']) and not const and (m['kind'] != 'implicit' or bool(rng) and uniq) and (m['kind'] != 'skill' or uniq)
-        step = .1 if v is not None and (v != int(v) or rng and rng[1] - rng[0] < 3 and any(x != int(x) for x in rng)) else 1
-        r = _row(f'm{n}', m['text'], v, on, m['ids'], rng, 0 if option or fix else better, step, kind=m['kind'], const=const, ref=ref, option=int(v) if option and v is not None else None, dead=not m['ids'])
-        rows.append(r)
-        if not uniq and ref in ELEMENTS and m['kind'] == 'explicit' and v: res.append(r)
-    out = []
-    if not uniq and known:
-        p = it['props']; part = LOCAL['weapon' if weapon else 'armour'] if weapon or armour else ()
-        if len(res) > 1:
-            for r in res: r['on'] = False
-            out.append(_row('res', 'res_total', sum(r['value'] for r in res), ids=['pseudo.pseudo_total_elemental_resistance'], own=True))
-        if weapon and p.get('aps') and p.get('pd') and cls not in ('Staff', 'Wand', 'Sceptre'):
-            ele = sum(p.get(x, 0) for x in ('ed', 'fd', 'cd', 'ld', 'xd')); out.append(_row('dps', 'dps', round((p['pd'] + ele) * p['aps']), prop='dps', own=True))
-        elif armour:
-            best = max(('ar', 'ev', 'es', 'ward'), key=lambda x: p.get(x, 0))
-            if p.get(best): out.append(_row(best, best, p[best], prop=best, own=True))
-        if k == 'normal' and p.get('ilvl'): out.append(dict(_row('ilvl', 'ilvl', p['ilvl'], on=p['ilvl'] >= 75, prop='ilvl', group='type_filters', own=True), min=p['ilvl']))          # what can be made of it
-        if any(r.get('prop') for r in out):
-            for r in rows:
-                if r.get('kind') == 'explicit' and r.get('ref') and re.fullmatch(r'(#% increased|#|# to #|Adds # to #) (to )?(maximum )?(' + '|'.join(part) + r'|Armour and Evasion|Armour and Energy Shield|Evasion and Energy Shield|Armour, Evasion and Energy Shield)( Rating)?', r['ref']): r['on'] = False
-    rows = out + rows; on = able(dict(rows=rows)); need = on if on <= 3 else on - on // 3
-    flags = [_row('base', it['base'], on=not uniq and (tablet or k in ('magic', 'normal')), better=0, own=True)] if it['base'] and not (uniq and it['base'] not in it.get('bases', ())) else []
-    if uniq and it['name'] and len(it.get('bases', ())) > 1: flags = [_row('base', it['base'], on=True, better=0, own=True)]
-    flags.append(_row('corrupted', 'only_corrupted' if it['corrupted'] else 'not_corrupted', on=True, better=0, own=True, want=it['corrupted']))
-    if not known: flags.append(_row('unid', 'unidentified', on=True, better=0, own=True))
-    return dict(name=it['name'] if uniq and known else None, base=it['base'], cat=cat, unique=uniq, plain=k == 'normal', rows=rows, flags=flags, need=need, auto=True)
+    if _tiers is None: _tiers = rules.Tiers()
+    exact = not known or k == 'normal' or not uniq and cls in rules.EXACT; fixed = rules.fixed(it); c = rules.Check(it, stats, _tiers, (info or {}).get('mods') or {}, row, stats.fixed.get(it['name'], ()) if uniq else ())
+    c.exact() if exact else c.usual(); rows = c.rows; c.unknown(); useful = rules.USEFUL.get(cls, 82); q = p.get('quality', 0)
+    if cls == 'Map' and not uniq:
+        t = p.get('tier') or next((int(x) for x in re.findall(r'Tier (\d+)', it['base'] or '')), None)
+        if t: rows.insert(0, _exact('map_tier', 'tier', t, 'map_filters', top=t))
+    if p.get('ilvl') and useful > 1 and not uniq: rows.insert(0, _exact('ilvl', 'ilvl', min(p['ilvl'], useful), 'type_filters', exact and cls not in ('Flask', 'Charm'), more=not exact))          # what can be made of it
+    if q > 20 and cls in rules.WEAPON | rules.ARMOUR | {'Flask', 'Charm'}: rows.append(_exact('quality', 'quality', q, 'type_filters', k != 'rare'))
+    elif q >= (10 if cls == 'Charm' else 20) and cls in ('Flask', 'Charm'): rows.append(_exact('quality', 'quality', q, 'type_filters', cls == 'Charm', more=cls == 'Flask'))
+    if it.get('unid_tier'): rows.append(_exact('unidentified_tier', 'unid_tier', it['unid_tier'], 'misc_filters', it['unid_tier'] >= 5))
+    # Jewels, wands, amulets: EE2 leaves the choice to the player. Without any condition the search would find the cheapest rubbish, so all lines of the item count
+    own = not uniq and not exact and cls != 'Charm' and not any(r['on'] and r.get('kind') not in ('enchant', 'skill') for r in rows)
+    if own:
+        for r in rows: r['on'] |= r.get('kind') in ('pseudo', *rules.EXPLICIT) and not r['more'] and not r.get('dead')
+    on = able(dict(rows=rows)); need = on - on // 3 if own and on > 3 else on; bases = it.get('bases', ()); type_ = exact and (cls != 'Map' or uniq) or cls in ('Charm', 'Relic') or it['base'] == 'Trarthan Cannon'
+    flags = [row('base', it['base'], on=type_, own=True)] if it['base'] and not uniq else [row('base', it['base'], on=True, own=True)] if uniq and len(bases) > 1 else []
+    jewel = k == 'magic' and cls == 'Jewel'; misc = {}
+    flags.append(row('corrupted', 'only_corrupted' if it['corrupted'] else 'not_corrupted', on=not it.get('sanctified') and (cls != 'Map' or uniq) and (not it['corrupted'] or jewel), own=True, want=it['corrupted']))
+    if it['corrupted'] and not it.get('twice') and not it.get('sanctified') and (cls != 'Map' or uniq): misc['twice_corrupted'] = False
+    if not known and not it.get('unid_tier'): flags.append(row('unid', 'unidentified', on=uniq, own=True))
+    if exact and not any(m['kind'] == 'fractured' for m in it['mods']): misc['fractured_item'] = False
+    if not uniq and not it.get('mirrored'): misc['mirrored'] = False
+    if not uniq and not it.get('sanctified') and (not it['corrupted'] or jewel or cls == 'Map'): misc['sanctified'] = False
+    rarity = 'magic' if jewel or exact and k == 'magic' and cls not in ('Map', 'TowerAugment', 'Flask', 'Charm') else 'normal' if k == 'normal' else 'nonunique'
+    if uniq: rarity = None if known and it['name'] else 'unique'                    # EE2 also finds rare ones here
+    never = stats.ids(rules.CANNON, 'implicit') if cls == 'Crossbow' and it['base'] != 'Trarthan Cannon' else []
+    return dict(name=it['name'] if uniq and known else None, base=it['base'], sure=not uniq or not known or it['base'] in bases, cat=cat, unique=uniq, rarity=rarity, rows=rows, flags=flags, need=need, auto=True, own=own, misc=misc, never=never)
 
 
 def query(s, status='securable'):
     """The search as the trade site wants it."""
-    f = {}; put = lambda g, k, v: f.setdefault(g, {}).setdefault('filters', {}).__setitem__(k, v); on = {r['key'] for r in s['flags'] if r['on']}; q = dict(status=dict(option=status), stats=[dict(type='and', filters=[])])
+    f = {}; put = lambda g, k, v: f.setdefault(g, {}).setdefault('filters', {}).__setitem__(k, v); on = {r['key'] for r in s['flags'] if r['on']}; has = {r['key'] for r in s['flags']}; q = dict(status=dict(option=status), stats=[dict(type='and', filters=[])])
     if s['name']: q['name'] = s['name']
-    if s['base'] and ('base' in on or not s['cat'] or s['unique'] and not s['name']): q['type'] = s['base']
+    if s['base'] and ('base' in on or 'base' not in has and s.get('sure', True) or not s['cat']): q['type'] = s['base']
     if not s['name'] and 'type' not in q: put('type_filters', 'category', dict(option=s['cat']))
-    if not s['name'] and s['cat']: put('type_filters', 'rarity', dict(option='unique' if s['unique'] else 'normal' if s['plain'] else 'nonunique'))
+    if s['rarity']: put('type_filters', 'rarity', dict(option=s['rarity']))
+    for k, v in s['misc'].items(): put('misc_filters', k, dict(option='true' if v else 'false'))
     for r in s['flags']:
         if r['key'] == 'corrupted' and r['on']: put('misc_filters', 'corrupted', dict(option='true' if r['want'] else 'false'))
         if r['key'] == 'unid' and r['on']: put('misc_filters', 'identified', dict(option='false'))
     put('trade_filters', 'collapse', dict(option='true')); st = []
     for r in s['rows']:
         if not r['on'] or r.get('dead'): continue
-        v = dict(option=r['option']) if r.get('option') is not None else {k: r[k] for k in ('min', 'max') if r[k] is not None}
+        v = {k: r[k] for k in ('min', 'max') if r[k] is not None}
         if r.get('prop'): put(r.get('group', 'equipment_filters'), r['prop'], v)
-        else: st.append((r, v))
-    if st and s['need'] >= len(st) and all(len(r['ids']) == 1 for r, _ in st): q['stats'][0]['filters'] = [dict(id=r['ids'][0], **(dict(value=v) if v else {})) for r, v in st]
-    elif st and s['need'] > 0: q['stats'].append(dict(type='count', value=dict(min=min(s['need'], len(st))), filters=[dict(id=i, **(dict(value=v) if v else {})) for r, v in st for i in r['ids']]))
+        else: st.append([dict(id=i + (f'|{r["option"]}' if r.get('option') is not None else ''), **(dict(value=v) if v else {})) for i in r['ids']])
+    if st and s['need'] >= len(st):
+        q['stats'][0]['filters'] = [x[0] for x in st if len(x) == 1]; q['stats'] += [dict(type='count', value=dict(min=1), filters=x) for x in st if len(x) > 1]
+    elif st and s['need'] > 0: q['stats'].append(dict(type='count', value=dict(min=s['need']), filters=[y for x in st for y in x]))
+    if s['never']: q['stats'].append(dict(type='not', filters=[dict(id=i) for i in s['never']]))
     q['filters'] = f; return dict(query=q, sort=dict(price='asc'))
 
 
@@ -219,7 +216,7 @@ class Market(threading.Thread):
                     a['rows'] = [x for x in map(listing, self._call(self.fetch, 'fetch/' + ','.join(r['result'][:10]) + '?query=' + r['id'])['result']) if x]
                 if len(self.known) > 300: self.known.clear()
                 self.known[i] = a
-            if a['total'] > 2 or not s.get('relax') or s['need'] <= 0: break
+            if a['total'] > (2 if s.get('own') else 0) or not s.get('relax') or s['need'] <= 0: break
             n = min(s['need'], able(s)); s['need'] = max(0, n - max(1, n // 2))                    # hardly anything like it: ask once more, for less
         self.tell(key, dict(a, need=s['need'], first=first))
 

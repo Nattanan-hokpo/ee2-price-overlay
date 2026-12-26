@@ -48,8 +48,9 @@ T = {
     'trade_error': ('ค้นตลาดไม่สำเร็จ {}', 'The market search failed {}'), 'found': ('เจอ {} ชิ้น', '{} found'), 'found_none': ('ไม่มีใครขายแบบนี้ ลองปิดบางข้อ', 'Nobody sells one like this. Switch some off'),
     'cheapest': ('ถูกสุด {}', 'cheapest {}'), 'resting': ('พักค้นเองชั่วคราว กด "ค้นตลาด" ได้เลย', 'Automatic search is resting: click "Search"'), 'area': ('เลเวลด่าน', 'Area Level'), 'ilvl': ('เลเวลไอเทม', 'Item Level'), 'not_yet': ('ยังไม่ได้ค้นตลาด', 'Not searched yet'), 'any': ('ทั้งหมด', 'any'), 'at_least': ('ต้องตรงอย่างน้อย {} จาก {} ข้อ', 'At least {} of {} must match'),
     'again': ('ค้นใหม่', 'Search again'), 'search': ('ค้นตลาด', 'Search'), 'open_site': ('เปิดเว็บเทรด', 'Open trade site'), 'reset': ('คืนค่าเดิม', 'Reset'), 'listed': ('ลงไว้ {}', '{} ago'), 'hot': ('มีคนต้องการสูง', 'In demand'),
-    'not_corrupted': ('ไม่มีมลทิน', 'Not corrupted'), 'only_corrupted': ('มีมลทิน', 'Corrupted'), 'unidentified': ('ยังไม่ตรวจสอบ', 'Unidentified'), 'res_total': ('ต้านทานธาตุรวม %', 'Total elemental resistance %'),
-    'dps': ('DPS รวม', 'Total DPS'), 'ar': ('ค่าเกราะ', 'Armour'), 'ev': ('อัตราการหลบหลีก', 'Evasion'), 'es': ('โล่พลังงาน', 'Energy Shield'), 'ward': ('วอร์ดอักขระ', 'Runic Ward'),
+    'not_corrupted': ('ไม่มีมลทิน', 'Not corrupted'), 'only_corrupted': ('มีมลทิน', 'Corrupted'), 'unidentified': ('ยังไม่ตรวจสอบ', 'Unidentified'), 'more': ('อีก {} ข้อ', '{} more'), 'fewer': ('ย่อ', 'Fewer'),
+    'dps': ('DPS รวม', 'Total DPS'), 'pdps': ('DPS กายภาพ', 'Physical DPS'), 'edps': ('DPS ธาตุ', 'Elemental DPS'), 'aps': ('โจมตีต่อวินาที', 'Attacks per Second'), 'crit': ('โอกาสคริติคอล %', 'Critical Hit Chance %'), 'block': ('โอกาสบล็อค %', 'Block chance %'),
+    'spirit': ('พลังวิญญาณ', 'Spirit'), 'quality': ('คุณภาพ %', 'Quality %'), 'tier': ('ระดับศิลานำทาง', 'Waystone Tier'), 'unid_tier': ('ระดับ (ยังไม่ตรวจสอบ)', 'Tier (unidentified)'), 'ar': ('ค่าเกราะ', 'Armour'), 'ev': ('อัตราการหลบหลีก', 'Evasion'), 'es': ('โล่พลังงาน', 'Energy Shield'), 'ward': ('วอร์ดอักขระ', 'Runic Ward'),
     'csv_head': ('แท็บ,ไอเทม,จำนวน,ราคาต่อชิ้น (div),รวม (div),รวม (ex)', 'Tab,Item,Count,Each (div),Total (div),Total (ex)'), 'bags': ('กระเป๋า', 'Inventory'),
 }
 _lang = 0
