@@ -104,7 +104,7 @@ Price check
   - "Pin" keeps the card open even then, a right-click on the card closes it.
   The price is the middle of the ten cheapest sellers: asking prices, not sales. The trade site allows only so many
   searches (about 30 in 5 minutes, together with Exiled Exchange 2; more than that and it stops you for minutes), so the
-  program paces itself and the card says how long to wait. After 8 items in 5 minutes (4 while the market or a shop of
+  program paces itself and the card says how long to wait. After 6 searches in 5 minutes (4 while the market or a shop of
   the game is open) it no longer searches by itself; the "Search" button on the card always works. White gear and things
   poe.ninja does not list, such as Inscribed Ultimatum, are searched as well; cut skill gems and quest items have no price. To save them, switch off
   "Search the market by itself" in the menu and press the search button on the card.
