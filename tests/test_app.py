@@ -4,7 +4,7 @@ from unittest import mock
 HOME = os.environ['EE2PO_HOME'] = tempfile.mkdtemp(prefix='ee2po-test-'); os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app')); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2, numpy as np
-import ee2, hover, main, names, overlay, panel, panels, paths, prices, rules, stats, store, text, tooltip, trade, worker
+import ee2, hover, main, names, overlay, panel, panels, paths, prices, recipes, rules, stats, store, text, tooltip, trade, worker
 
 VALUE = {'Divine Orb': 1., 'Chaos Orb': .04, 'Exalted Orb': .0034}
 val = lambda d: sum(VALUE[k] * n for k, n in d.items())
@@ -271,7 +271,7 @@ class OfferTest(unittest.TestCase):
     def test_prices_come_and_go(self):
         """Prices while the window is open, also behind a tooltip; nothing is taken for a label on the ground."""
         w = HoverTest().worker(); P = w.scan.panels = panels.Panels(); im = self.scene(P); C = panels.CELL; asked = []; clock = [100.]; w.cfg.update(show_ground=True, show_session=False, show_inventory=True, show_stash=True); w.prices = type('P', (), dict(by_name={'A': dict(value=2.)}))
-        w.ground = type('G', (), dict(read=lambda *a, **k: asked.append(1) or [], fresh=[])); w.pick = None
+        w.ground = type('G', (), dict(read=lambda *a, **k: asked.append(1) or [], fresh=[], index=None)); w.recipes = recipes.Recipes(None); w.pick = None
         def grid(img, x0, y0, cols, rows, c):
             c['occ'] = True; return [dict(name='A', n=1, approx=False, x=x0 + a * C, y=y0 + b * C, w=C, h=C) for a, b in ((0, 0), (4, 5), (8, 8), (9, 9)) if img[int(y0 + (b + .5) * C), int(x0 + (a + .5) * C), 0] == 70]
         w.scan.grid = grid; w.scan.occupied = lambda a: a[..., 0].mean() > 40; n = lambda s: s['pick'] and len(s['pick']['items'])
@@ -407,6 +407,43 @@ class GroundTest(unittest.TestCase):
 
     def test_name_with_quality(self):
         g, r = self.ground(['Superior Orb of Chance']); self.assertEqual(g.read(self.scene('Superior Orb'), now=0)[0]['name'], 'Orb of Chance')
+
+
+class RecipeTest(unittest.TestCase):
+    TEXT = ['3x Orb of Alchemy', '1x Swift Alloy', '2x Exalted Orb', '12x Regal Orb']
+
+    def scene(self, rows, x=214, y=300, step=47):
+        """Strips of paper on a dark page, with something like runes on the left and the text at the right end."""
+        im = np.full((1080, 1920, 3), (60, 80, 88), np.uint8); im[y - 60:y + 420, x - 30:x + 540] = (84, 108, 118)
+        for k, t in enumerate(rows):
+            a = y + k * step; im[a - 4:a + 42, x - 4:x + 497] = (52, 72, 80); im[a:a + 38, x:x + 493] = (166, 183, 190)
+            for c in range(3): cv2.rectangle(im, (x + 7 + 41 * c, a + 3), (x + 39 + 41 * c, a + 34), (40, 60, 120), 1); cv2.circle(im, (x + 23 + 41 * c, a + 18), 9, (30, 30, 30), 2)
+            w = cv2.getTextSize(t, cv2.FONT_HERSHEY_DUPLEX, .72, 1)[0][0]; cv2.putText(im, t, (x + 484 - w, a + 26), cv2.FONT_HERSHEY_DUPLEX, .72, (15, 18, 20), 1, cv2.LINE_AA)
+        return im
+
+    def test_read(self):
+        """All rows at once, wherever the window is; the second look knows them without reading."""
+        from ocr import Ocr
+        ix = names.NameIndex({}, ['Orb of Alchemy', 'Swift Alloy', 'Exalted Orb', 'Regal Orb']); o = Ocr(); want = [(3, 'Orb of Alchemy'), (1, 'Swift Alloy'), (2, 'Exalted Orb'), (12, 'Regal Orb')]
+        for x, y in ((74, 200), (713, 301)):
+            r = recipes.Recipes(o); got, at = r.read(self.scene(self.TEXT, x, y), ix); self.assertEqual([(i['n'], i['name']) for i in got], want, r.fresh); self.assertTrue(all(abs(i['x'] + i['w'] - x - 493) < 5 and abs(i['y'] - y - 47 * k) < 3 for k, i in enumerate(got))); self.assertTrue(at[0] < x and at[1] < y and at[0] + at[2] > x + 480 and at[1] + at[3] > y + 170)
+            r.ocr = None; self.assertEqual([(i['n'], i['name']) for i in r.read(self.scene(self.TEXT[::-1], x, y), ix)[0]], want[::-1])          # moved to other places: known all the same
+
+    def test_nothing(self):
+        r = recipes.Recipes(None); self.assertEqual(r.read(np.full((1080, 1920, 3), 200, np.uint8), None), ([], None)); self.assertEqual(r.read(np.zeros((1080, 1920, 3), np.uint8), None), ([], None))
+
+    def test_unsure(self):
+        """A count that is read in two ways is worth nothing, unless the number alone settles it. What cannot be read is left alone after three looks."""
+        said = []; index = type('I', (), dict(find=lambda self, t: 'Regal Orb' if 'Regal' in t else None))(); im = self.scene(['3x Regal Orb'])
+        def reader(a, b, n): return type('O', (), dict(read=lambda self, p, batch=8, digits=False: said.append(digits) or [(n if digits else a if len([q for q in said if not q]) % 2 else b, .9)]))()
+        for a, b, n, want in (('3x Regal Orb', 'Xx Regal Orb', '3x', [3]), ('3x Regal Orb', '2x Regal Orb', '3x', [3]), ('3x Regal Orb', '2x Regal Orb', '8x', []), ('3x Regal Orb', '3x Regal Orb', '', [3])): del said[:]; self.assertEqual([i['n'] for i in recipes.Recipes(reader(a, b, n)).read(im, index)[0]], want, (a, b, n))
+        del said[:]; r = recipes.Recipes(reader('abc', 'abc', '')); [r.read(im, index) for _ in range(6)]; self.assertEqual(len(said), 6)
+
+    def test_worker(self):
+        """The prices stand at the strips, and these are not read as labels on the ground."""
+        w = HoverTest().worker(); w.scan.panels = panels.Panels(); w.cfg.update(show_ground=True, show_session=False, show_inventory=True, show_stash=True); masks = []; w.follow = type('F', (), dict(known=lambda s, t: [], offer=lambda s, v, r, t, l: masks.append(l), clear=lambda s: None))(); w.uniques = {}
+        w.prices = type('P', (), dict(by_name={'Regal Orb': dict(value=1., kind='x')}, on_base={}))(); w.ground = type('G', (), dict(read=lambda s, im, mask=None, sure=(): masks.append(mask) or [], fresh=[], index=None))(); w.recipes = type('R', (), dict(fresh=[], read=lambda s, im, ix: ([dict(name=n, n=2, x=500, y=300, w=90, h=38) for n in ('Regal Orb', 'Mirror')], (190, 294, 512, 50))))()
+        st = w.look(np.zeros((1080, 1920, 3), np.uint8), (5, 5)); self.assertEqual([i['name'] for i in st['ground']], ['Regal Orb']); self.assertEqual((masks[0][270, 400], masks[0][100, 400], len(masks[1])), (0, 1, 1))
 
 
 class TagTest(unittest.TestCase):

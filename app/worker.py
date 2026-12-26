@@ -8,6 +8,7 @@ from ground import Ground, unique
 from ocr import Ocr
 from panels import CELL, INV, STASH
 from prices import Prices
+from recipes import Recipes
 from scan import Book, Scanner
 from store import Store
 from text import t as T
@@ -80,7 +81,7 @@ class Worker(threading.Thread):
     def _book(self):
         if self.prices.version == self.book_version: return
         v = self.prices.version; self.scan.book = Book(self.prices, self.prices.decoys(self.icon_names)); self.book_version = v
-        self.ground = Ground(self.ocr, names.NameIndex(self.names, self.prices.by_name)); self.caches, self.inv_cache = {}, {}
+        self.ground = Ground(self.ocr, names.NameIndex(self.names, self.prices.by_name)); self.recipes = getattr(self, 'recipes', None) or Recipes(self.ocr); self.caches, self.inv_cache = {}, {}
         self.store.note(self.value); self.log(f'book ready: {self.scan.book.one.K} icons')
 
     # ---- main loop ---------------------------------------------------------------------------------------------
@@ -153,10 +154,13 @@ class Worker(threading.Thread):
         if self.pick and self.cfg.get('show_offer', True): o = self.pick; st['pick'] = dict(items=self._priced(self._slots(img, *o[:3], self.picks, cur, self.tip, self._on(o, cur), .6)))
         if self.cfg['show_ground'] and not (so and io) and not self.tip and not self.pick:              # the words of a tooltip are no labels
             x0, x1, y0, y1 = 668 if so else 0, W - 665 if io else W, 40, 880; raw, t, s, view = src or (img, 0., 1., (0, (0, 0, W, H))); sure = [(q[0] / s - x0, q[1] / s - y0, q[2] / s, q[3] / s, *q[4:]) for q in self.follow.known(t)]
-            res = [dict(i, x=i['x'] + x0, y=i['y'] + y0) for i in self.ground.read(img[y0:y1, x0:x1], sure=sure)] if x1 - x0 > 60 else []
+            combos, at = self.recipes.read(img, self.ground.index); mask = None
+            if at: mask = np.ones(img.shape[:2], np.uint8); mask[max(0, at[1]):at[1] + at[3], max(0, at[0]):at[0] + at[2]] = 0; mask = mask[y0:y1, x0:x1]          # its strips are no labels
+            res = [dict(i, x=i['x'] + x0, y=i['y'] + y0) for i in self.ground.read(img[y0:y1, x0:x1], mask, sure=sure)] if x1 - x0 > 60 else []
+            self.ground.fresh += ['combination: ' + q for q in self.recipes.fresh]; self.recipes.fresh = []
             for q in self.ground.fresh:
                 if q not in self.logged and len(self.logged) < 3000: self.logged.add(q); self.log('label: ' + q)
-            self.ground.fresh = []; st['ground'] = [i for i in (self._label(img, i) for i in res) if i]
+            self.ground.fresh = []; st['ground'] = [i for i in (self._label(img, i) for i in res) if i] + [i for i in combos if i['name'] in self.prices.by_name]
             self.follow.offer(view, raw, t, [dict(i, x=i['x'] * s, y=i['y'] * s, w=i['w'] * s, h=i['h'] * s) for i in st['ground']])
         elif not self.cfg['show_ground'] or so and io or self.pick: self.follow.clear()
         if self.cfg['show_session'] and self.store.base_inv is not None: st['session'] = (self.store.gain(self.value), time.time() - self.store.start)
