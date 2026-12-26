@@ -20,6 +20,7 @@ EE2 Price Overlay
   - ราคาในแต่ละช่องของคลังและกระเป๋า
   - ราคาบนของรางวัลให้เลือกในหน้าบรรณาการ (Ritual) และของในร้าน NPC
   - ราคาทุกแถวในหน้าชุดรูปอักขระ ขึ้นพร้อมกันทันทีที่เปิด คิดตามจำนวนแล้ว (3x = ราคารวม 3 ชิ้น)
+    แถวที่เป็นสกิล หินเสริม ของยูนิคแบบสุ่ม และกองเวรีเซียม ไม่มีป้าย เพราะ poe.ninja ไม่มีราคาของพวกนี้
   - ราคาต่อ 1 ชิ้น บนไอคอนทุกช่องในหน้าเลือกเงินตราตอนแลกค่าเงิน ชื่อที่เคยอ่านแล้วจะถูกจำไว้ในเครื่อง (data\words.npz) ครั้งต่อไปราคาจึงขึ้นทันที
   - มูลค่าคลังทั้งหมด แยกตามแท็บ กองที่แพงที่สุด และราคาที่ขึ้นลงใน 7 วัน
   - กราฟมูลค่าคลังย้อนหลัง กำไรวันนี้ และกำไรรอบนี้
@@ -55,6 +56,13 @@ EE2 Price Overlay
   (poe.ninja เองเปลี่ยนราคาอย่างมากทุก 10 นาที ดึงถี่กว่านั้นไม่ช่วย)
   เมื่อขึ้นลีกใหม่ โปรแกรมจะเปลี่ยนลีกให้เอง หรือเลือกเองในเมนู
 
+โปรแกรมอัปเดตเอง (ตั้งแต่รุ่น 1.11)
+  ไม่ต้องโหลดตัวติดตั้งใหม่ทุกครั้ง โปรแกรมดูว่ามีรุ่นใหม่ไหมตอนเปิดและทุก 6 ชั่วโมง ถ้ามีจะโหลดไว้ก่อน (ราว 65 MB ระหว่างเล่นจะโหลดช้า ๆ)
+  แล้วติดตั้งให้เองหลังปิดเกม 1 นาที หรือตอนเปิดโปรแกรมครั้งถัดไป จะเห็นหน้าต่างติดตั้งเล็ก ๆ แป๊บเดียว แล้วโปรแกรมเปิดกลับมาเอง
+  อยากอัปเดตทันที คลิกขวาที่ไอคอนแล้วเลือก "อัปเดตเป็นรุ่น ..." การตั้งค่าและข้อมูลคลังยังอยู่ครบ แต่กำไร "รอบนี้" เริ่มนับใหม่
+  โหลดจากหน้า Releases ของโปรเจกต์บน GitHub เท่านั้น และเทียบ SHA-256 ก่อนติดตั้งทุกครั้ง ถ้าติดตั้งไม่สำเร็จจะกลับไปใช้รุ่นเดิม
+  ไม่อยากให้อัปเดตเอง เอาเครื่องหมายหน้า "อัปเดตโปรแกรมให้เอง" ในเมนูออก แบบ zip (Portable) จะบอกว่ามีรุ่นใหม่ แต่ต้องโหลดเอง
+
 สิ่งที่ควรรู้
   - เครื่องหมาย ~ คือราคาประมาณ ใช้กับ unique และ tablet โดยคิดจากแบบที่ถูกที่สุด
   - ป้ายราคาบนช่องคลังและบนพื้นใช้ poe.ninja ของ rare และ waystone จึงไม่มีป้าย ให้ชี้เพื่อค้นตลาดแทน
@@ -69,7 +77,7 @@ EE2 Price Overlay
 โปรแกรมทำอะไรกับเกม
   ดูเฉพาะภาพบนหน้าจอเกม ตำแหน่งเมาส์ และเมาส์ถูกคลิกหรือไม่ ไม่อ่านหน่วยความจำ ไม่แก้ไฟล์เกม และไม่กดปุ่มหรือคลิกแทนผู้เล่น
   ข้อมูลคลังเก็บไว้ในเครื่องนี้เท่านั้น โปรแกรมติดต่อเพียง poe.ninja (ราคา) เว็บเทรดทางการ
-  (www.pathofexile.com ส่งเฉพาะเงื่อนไขที่ค้น ไม่ใช้บัญชีของคุณ) เว็บรูปของเกม (web.poecdn.com) และ GitHub (ดูว่ามีรุ่นใหม่ไหม ปิดได้ที่ check_updates ใน config.json)
+  (www.pathofexile.com ส่งเฉพาะเงื่อนไขที่ค้น ไม่ใช้บัญชีของคุณ) เว็บรูปของเกม (web.poecdn.com) และ GitHub (ดูและโหลดรุ่นใหม่ ปิดได้ที่ check_updates ใน config.json)
   เป็นงานของแฟนเกม ไม่เกี่ยวข้องกับ Grinding Gear Games
 
 ถอนออก
@@ -115,13 +123,22 @@ Prices update by themselves
   While the program is open it gets new prices from poe.ninja every 15 minutes, with or without the game (10, 30 or
   60 in the menu). After a failure it tries again by itself. A new league is picked up automatically.
 
+The program updates by itself (since 1.11)
+  It looks for a new version when it starts and every 6 hours, downloads it (about 65 MB, slowly while you play) and puts it in
+  one minute after you close the game, or the next time the program starts. A small window shows the progress, then the program
+  opens again. To have it at once, right-click the icon and choose "Update to ...". Settings and stash data stay; the gain of
+  this session starts again. Only files from the releases of this project on GitHub are used, and their SHA-256 is compared
+  first. When an update fails, the old version stays. Switch it off with "Update by itself" in the menu. The portable copy
+  only tells you that there is a new version.
+
 Good to know
   - "~" marks an estimate: uniques and tablets are counted as their cheapest version.
   - The value cards step aside while you look at an item, and while a shop, the currency exchange or another window is open in
     the middle. What is left is a small button with the total, in an empty strip of the stash and the inventory. With the list
     of all tabs open, the stash card moves to the right of it. Rest the mouse on a card to see through it.
   - Items to choose from in a ritual and in the shops of NPCs get tags as well, as far as poe.ninja has a price for them.
-  - The list of rune combinations shows the price of every row at once, for the whole stack (3x = the price of three).
+  - The list of rune combinations shows the price of every row at once, for the whole stack (3x = the price of three). Rows with
+    skills, supports, a random unique or a pile of Verisium have none: poe.ninja does not list them.
   - The window in which a currency is chosen for the currency exchange shows the price of one piece on every icon. Names are read once and kept in data\words.npz, so the next time the prices are there at once.
   - The × of a card closes it; the prices on the items stay. The small button or the menu brings it back.
   - The tags in the stash and on the ground use poe.ninja, so rares and waystones have none: point at them instead.
@@ -134,5 +151,5 @@ Good to know
 What it does with the game
   It only looks at the picture of the game window, where the mouse is, and whether it is clicked. It does not read the game's memory, change its files, or press keys
   or click for you. What it learns about your stash stays on this PC. It contacts poe.ninja (prices), the official
-  trade site (www.pathofexile.com, only the conditions searched for, without your account), web.poecdn.com (item pictures) and GitHub (new version; turn off with check_updates in config.json).
+  trade site (www.pathofexile.com, only the conditions searched for, without your account), web.poecdn.com (item pictures) and GitHub (new versions; turn off with check_updates in config.json).
   Fan project, not affiliated with Grinding Gear Games.

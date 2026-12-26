@@ -28,6 +28,8 @@ T = {
     'hello': ('พร้อมใช้แล้วค่ะ เปิดคลังหรือกระเป๋าในเกมได้เลย ตั้งค่าได้โดยคลิกขวาที่ไอคอนนี้', 'Ready. Open your stash or inventory in the game. Right-click this icon for settings.'),
     'first': ('เปิดครั้งแรก กำลังโหลดราคากับรูปไอเทม รอสักครู่นะคะ', 'First start: downloading prices and item pictures, one moment.'),
     'new_version': ('มีรุ่นใหม่ {} คลิกเพื่อเปิดหน้าดาวน์โหลด', 'Version {} is out. Click to open the download page.'), 'get_version': ('ดาวน์โหลดรุ่นใหม่ {}', 'Download version {}'),
+    'auto_update': ('อัปเดตโปรแกรมให้เอง', 'Update by itself'), 'put_in': ('อัปเดตเป็นรุ่น {} ตอนนี้ (ปิดแล้วเปิดใหม่ให้เอง)', 'Update to {} now (closes and opens again)'), 'updated': ('อัปเดตเป็นรุ่น {} แล้วค่ะ', 'Updated to version {}.'),
+    'update_ready': ('รุ่น {} พร้อมแล้วค่ะ จะอัปเดตให้เองหลังปิดเกม หรือคลิกที่นี่เพื่ออัปเดตเลย', 'Version {} is ready. It is put in after you close the game, or click here to do it now.'),
     'how': ('วิธีใช้', 'How to use'), 'guide_ok': ('เข้าใจแล้ว', 'Got it'), 'state': ('ตอนนี้:', 'Right now:'),
     'guide': ('<p style="font-size:15px"><b>ทำให้ราคาขึ้นในเกม</b></p><ol><li>รอครั้งแรกสักครู่ โปรแกรมจะโหลดราคาและรูปไอเทมเอง (ราว 13 MB)</li>'
               '<li>ในเกม ไปที่ Options &gt; Graphics แล้วเลือกโหมดหน้าจอเป็น <b>Windowed Fullscreen</b> หรือ Windowed</li>'

@@ -1,5 +1,5 @@
 """EE2 Price Overlay: poe.ninja values for the ground, the stash and the inventory, next to Exiled Exchange 2."""
-import json, os, subprocess, sys, threading, time, urllib.request, webbrowser, winreg
+import json, os, subprocess, sys, threading, time, webbrowser, winreg
 os.environ['QT_ENABLE_HIGHDPI_SCALING'] = '0'
 os.environ['OPENBLAS_NUM_THREADS'] = '2'             # more threads only fight with the game for the processor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -13,13 +13,14 @@ from panel import Panel
 from paths import APP, DATA, FROZEN, LOGS, ROOT
 from text import t as T
 from trade import Market
+from update import Updater, installed, latest, newer
 from version import REPO, VERSION
 from worker import Worker
 
 NAME = 'EE2 Price Overlay'
-CFG = os.path.join(ROOT, 'config.json')
+CFG = os.path.join(ROOT, 'config.json'); IDLE = 60          # seconds without the game before a new version is put in
 DEFAULTS = dict(league='auto', language='auto', ee2_dir='auto', unit='div', show_ground=True, show_stash=True, show_inventory=True, show_offer=True, show_session=True,
-                show_graph=True, card_stash=True, card_inv=True, hide_below_ex=0, refresh_minutes=15, slow=1.0, hotkey='Ctrl+Shift+E', check_updates=True,
+                show_graph=True, card_stash=True, card_inv=True, hide_below_ex=0, refresh_minutes=15, slow=1.0, hotkey='Ctrl+Shift+E', check_updates=True, auto_update=True,
                 show_check=True, check_auto=True, check_delay=1, trade_status='securable', settings=2)
 LIMITS = dict(refresh_minutes=(5, 1440), check_delay=(0, 30), slow=(.5, 10), hide_below_ex=(0, 1e9))
 
@@ -136,19 +137,6 @@ def autostart(on=None):
     except OSError: return False
 
 
-def newer(a, b):
-    n = lambda s: [int(x) for x in ''.join(c if c.isdigit() or c == '.' else ' ' for c in s).split()[0].split('.')] if any(c.isdigit() for c in s) else [0]
-    return n(a) > n(b)
-
-
-def latest_release():
-    """-> version tag on GitHub, or '' (none, offline, or the project is private)."""
-    try:
-        q = urllib.request.Request(f'https://api.github.com/repos/{REPO}/releases/latest', headers={'User-Agent': 'price-overlay', 'Accept': 'application/vnd.github+json'})
-        return json.loads(urllib.request.urlopen(q, timeout=15).read()).get('tag_name', '')
-    except Exception: return ''
-
-
 class Menu(QMenu):
     """A menu that stays open while options are switched on and off; a click outside, Esc or a plain entry closes it."""
     def stays(self, a): return bool(a and a.isEnabled() and (a.isCheckable() or a.property('stay')))
@@ -177,7 +165,7 @@ class Guide(QDialog):
         if self.isVisible() and self.state.text() != s: self.state.setText(s); self.adjustSize()
 
 
-class Bus(QObject): state, release, hover, trade = Signal(object), Signal(str), Signal(object), Signal(object, object)
+class Bus(QObject): state, release, hover, trade = Signal(object), Signal(str, bool), Signal(object), Signal(object, object)
 
 
 class Hotkey(QAbstractNativeEventFilter):
@@ -210,9 +198,11 @@ def main():
     if not win.single_instance():
         text.use(cfg['language'] if cfg['language'] in ('th', 'en') else ee2_settings().get('language') or game_language() or 'auto'); QMessageBox.information(None, NAME, T('already')); return
     run = resolve(cfg); log(f'start {VERSION}: league={run["league"]} language={run["language"]} ee2={"found" if run["ee2_dir"] else "not found"} frozen={FROZEN}')
+    up, can = Updater(log), installed(); was = up.start()
+    if can and was == 'ready' and cfg['check_updates'] and cfg['auto_update'] and up.install(run['language']): log('exit'); os._exit(0)          # loaded the last time: now nothing is in the way
     bus = Bus(); ov = Overlay(run); wk = Worker(run, bus.state.emit, log); tags = Tags(ov, wk.follow, wk.tag)
     draw = lambda s: (ov.update_state(s, wk.prices.rates if wk.prices else {}), tags.wake(s))
-    tray = QSystemTrayIcon(QIcon(os.path.join(APP, 'overlay.ico'))); menu = Menu(); found = ['']
+    tray = QSystemTrayIcon(QIcon(os.path.join(APP, 'overlay.ico'))); menu = Menu(); found, click = ['', False], [None]          # found: the newer version, and whether it is loaded
     ov.probe, ov.nudge = wk.over_item, wk.nudge.set
     market = Market(lambda: wk.prices.league, bus.trade.emit, log, os.path.join(DATA, 'trade_wait.json')); card = Panel(ov, market, lambda: wk.prices, run); eye = Hover(wk, bus.hover.emit, run, log)
     bus.hover.connect(lambda d: card.open(d) if isinstance(d, dict) else card.clicked(d == 'shop') if d else card.leave()); bus.trade.connect(card.answer); eye.inside = lambda: card.isVisible() and card.near == 0; eye.early, eye.forget, card.note = card.early, card.forget, log; card.held = eye.holds; ov.hold = card.isVisible
@@ -231,7 +221,7 @@ def main():
             a = QAction(s, grp, checkable=True, checked=cfg[key] == v); a.triggered.connect(lambda _, v=v: (fn or setv)(key, v)); sub.addAction(a)
         return sub
     head = menu.addAction('...'); head.setEnabled(False)
-    get = menu.addAction(''); get.setVisible(False); get.triggered.connect(lambda: webbrowser.open(f'https://github.com/{REPO}/releases/latest')); menu.addSeparator()
+    get = menu.addAction(''); get.setVisible(False); get.triggered.connect(lambda: upgrade()); menu.addSeparator()
     act_on = QAction(T('show', cfg['hotkey']), menu, checkable=True, checked=True); act_on.triggered.connect(lambda c: (setattr(wk, 'enabled', c), wk.nudge.set())); menu.addAction(act_on)
     acts = {}
     for k in ('show_check', 'show_ground', 'show_stash', 'show_inventory', 'show_offer', '', 'card_stash', 'card_inv', 'show_session', 'show_graph', ''):          # prices on the items / everything that can be closed without losing them
@@ -279,9 +269,10 @@ def main():
     def clear():
         if QMessageBox.question(None, NAME, T('clear_ask')) == QMessageBox.Yes: wk.forget = True
     menu.addAction(T('clear')).triggered.connect(clear); menu.addSeparator()
+    if can: a = QAction(T('auto_update'), menu, checkable=True, checked=cfg['auto_update']); a.triggered.connect(lambda c: (setv('auto_update', c), look.set())); menu.addAction(a)
     auto = QAction(T('autostart'), menu, checkable=True, checked=autostart()); auto.triggered.connect(lambda c: auto.setChecked(autostart(c))); menu.addAction(auto)
     menu.addAction(T('how')).triggered.connect(lambda: show_guide()); menu.addAction(T('folder')).triggered.connect(lambda: os.startfile(ROOT)); menu.addAction(T('quit')).triggered.connect(app.quit)
-    seen = dict(ready=False, first=False, bad='', ini=0); guide = []
+    seen = dict(ready=False, first=False, bad='', ini=0, idle=0.); guide = []; look = threading.Event()
 
     def show_guide():
         if not guide: guide.append(Guide(cfg['hotkey']))
@@ -293,6 +284,13 @@ def main():
 
     bye = win.quit_event()
 
+    def say(s, ms, act=None): click[0] = act; tray.showMessage(NAME, s, tray.icon(), ms)          # act: what a click on the message does
+
+    def upgrade():
+        """Put the loaded version in, or open the page where it can be downloaded."""
+        if found[1] and up.install(run['language']): app.quit()
+        else: webbrowser.open(f'https://github.com/{REPO}/releases/latest')
+
     def tick():
         if win.is_set(bye): app.quit(); return
         p = wk.prices; hm = lambda x: time.strftime('%H:%M', time.localtime(x)); s = wk.status
@@ -300,31 +298,42 @@ def main():
         head.setText(f'{run["league"]} · {s}'); tray.setToolTip(f'{NAME} {VERSION}\n{s}'[:127]); g = win.u.GetForegroundWindow(); hk.set(bool(g) and 'pathofexile' in win.exe_of(g))
         if time.time() - seen['ini'] > 15:                  # a setting of the game that hides everything: say so once, when the game is running
             seen['ini'] = time.time(); bad = obstacle(game_ini())
-            if bad and bad != seen['bad'] and s.startswith(T('ready')): tray.showMessage(NAME, T(bad), tray.icon(), 12000); log(bad)
+            if bad and bad != seen['bad'] and s.startswith(T('ready')): say(T(bad), 12000); log(bad)
             if not bad or s.startswith(T('ready')): seen['bad'] = bad
             seen['now'] = bad
+        if wk.status != T('wait_game') or not (found[1] and up.ready and cfg['auto_update']) or menu.isVisible() or guide and guide[0].isVisible(): seen['idle'] = 0.
+        elif not seen['idle']: seen['idle'] = time.monotonic()
+        elif time.monotonic() - seen['idle'] > IDLE:                              # the game has been closed for a while
+            if up.install(run['language']): app.quit(); return
+            release(found[0], False)
         if guide: guide[0].say(f'<b>{T("state")}</b> {T(seen["now"]) if seen["now"] else T("guide_ready") if wk.status == T("ready") else wk.status}')
         if not seen['ready'] and p and p.time and wk.book_version >= 0:
             seen['ready'] = True
-            if seen['first'] and not (guide and guide[0].isVisible()): tray.showMessage(NAME, T('hello'), tray.icon(), 8000)
-        elif not seen['first'] and p and not p.time: seen['first'] = True; tray.showMessage(NAME, T('first'), tray.icon(), 6000)
+            if seen['first'] and not (guide and guide[0].isVisible()): say(T('hello'), 8000)
+        elif not seen['first'] and p and not p.time: seen['first'] = True; say(T('first'), 6000)
 
     def background():
-        """League list for the menu, and once a day a look for a newer version."""
+        """League list for the menu, and a few times a day a look for a newer version, which is loaded at once when this copy can put it in by itself."""
+        wk.stop.wait(20 if was == 'done' else 0); up.tidy()
         while not wk.stop.is_set():
             try:
                 import prices; leagues[:] = prices.leagues()
             except Exception: pass
-            v = latest_release() if cfg['check_updates'] else ''
-            if v and newer(v, VERSION): bus.release.emit(v)
-            wk.stop.wait(86400 if leagues else 600)
+            look.clear(); r = latest() if cfg['check_updates'] else None; again = not leagues
+            if r and newer(r['version'], VERSION):
+                mine = can and cfg['auto_update'] and up.fetch(r, wk.stop, lambda: bool(wk.game)); again |= bool(can and cfg['auto_update'] and not mine and up.state.get('tries', 0) == 0)
+                if not wk.stop.is_set(): bus.release.emit(r['version'], bool(mine))
+            end = time.monotonic() + (600 if again else 21600)
+            while not wk.stop.is_set() and not look.is_set() and time.monotonic() < end: wk.stop.wait(2)
 
-    def release(v):
-        get.setText(T('get_version', v)); get.setVisible(True)
-        if found[0] != v: found[0] = v; tray.showMessage(NAME, T('new_version', v), tray.icon(), 8000)
-    bus.release.connect(release); tray.messageClicked.connect(lambda: found[0] and webbrowser.open(f'https://github.com/{REPO}/releases/latest'))
+    def release(v, mine):
+        """v is out. mine: it is loaded and will be put in when the game is closed."""
+        get.setText(T('put_in' if mine else 'get_version', v.lstrip('v'))); get.setVisible(True); new = found != [v, mine]; found[:] = v, mine
+        if new: say(T('update_ready' if mine else 'new_version', v.lstrip('v')), 8000, upgrade)
+    bus.release.connect(release); tray.messageClicked.connect(lambda: click[0] and click[0]())
     hk = Hotkey(cfg['hotkey'], toggle); app.installNativeEventFilter(hk); tm = QTimer(); tm.timeout.connect(tick); tm.start(700); menu.aboutToShow.connect(tick)
     tray.setContextMenu(menu); tray.show(); wk.start(); market.start(); eye.start(); threading.Thread(target=background, daemon=True).start(); log('running')
+    if was == 'done': say(T('updated', VERSION), 6000)
     if new: show_guide()
     app.exec(); hk.set(False); wk.stop.set(); market.stop.set(); wk.reload.set(); wk.join(5); tray.hide(); log('exit')
     os._exit(0)                                              # everything is saved; background threads must not outlive the window system

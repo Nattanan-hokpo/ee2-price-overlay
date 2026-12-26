@@ -43,6 +43,9 @@ jobs:
           Compress-Archive "dist\EE2 Price Overlay" "dist\EE2-Price-Overlay-Portable-${{ steps.v.outputs.v }}.zip"
           Get-ChildItem dist -File | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content dist\SHA256.txt
           Get-Content dist\SHA256.txt
+      - name: An older copy updates itself to this one
+        shell: pwsh
+        run: python -X utf8 tools\check_update.py "dist\EE2-Price-Overlay-Setup-${{ steps.v.outputs.v }}.exe" "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
       - uses: actions/upload-artifact@v7
         with:
           name: installer

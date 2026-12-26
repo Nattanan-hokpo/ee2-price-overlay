@@ -43,15 +43,14 @@ en.Guide=Guide
 th.Guide=คู่มือ
 en.StillRunning=EE2 Price Overlay is still running. Quit it from the icon next to the clock, then try again.
 th.StillRunning=EE2 Price Overlay ยังเปิดอยู่ คลิกขวาที่ไอคอนข้างนาฬิกาแล้วเลือกออกจากโปรแกรม จากนั้นลองใหม่อีกครั้ง
+en.InUse=Another program is using files of EE2 Price Overlay. Close it, then try again.
+th.InUse=มีโปรแกรมอื่นเปิดไฟล์ของ EE2 Price Overlay อยู่ ปิดโปรแกรมนั้นแล้วลองใหม่อีกครั้ง
 en.DeleteData=Also delete your settings and the remembered stash values?
 th.DeleteData=ลบการตั้งค่าและมูลค่าคลังที่จำไว้ด้วยไหม
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:Group}"
 Name: "autostart"; Description: "{cm:Autostart}"; GroupDescription: "{cm:Group}"; Flags: unchecked
-
-[InstallDelete]
-Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
 Source: "..\dist\{#AppName}\{#Exe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -69,6 +68,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\{#Exe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
+Type: filesandordirs; Name: "{app}\data\update"
 Type: filesandordirs; Name: "{app}\data\icons"
 Type: filesandordirs; Name: "{app}\data\icons_unique"
 Type: filesandordirs; Name: "{app}\data\icons_decoy"
@@ -79,6 +79,60 @@ Type: dirifempty; Name: "{app}\data"
 Type: dirifempty; Name: "{app}"
 
 [Code]
+var
+  Begun, Done: Boolean;
+
+{ The old files stay beside the new ones until all of these are there. A virus scanner may hold one of them for a moment. }
+function SetAside(Name: String): Boolean;
+var I: Integer;
+begin
+  Result := not (FileExists(Name) or DirExists(Name));
+  if not Result then begin
+    DelTree(Name + '.old', True, True, True);
+    for I := 1 to 20 do begin
+      Result := RenameFile(Name, Name + '.old');
+      if Result then Break;
+      Sleep(250);
+    end;
+  end;
+end;
+
+procedure PutBack(Name: String);
+begin
+  if FileExists(Name + '.old') or DirExists(Name + '.old') then begin
+    DelTree(Name, True, True, True);
+    RenameFile(Name + '.old', Name);
+  end;
+end;
+
+procedure PutAllBack();
+begin
+  PutBack(ExpandConstant('{app}\{#Exe}'));
+  PutBack(ExpandConstant('{app}\_internal'));
+end;
+
+procedure CurStepChanged(Step: TSetupStep);
+begin
+  if Step = ssPostInstall then begin
+    Done := True;
+    DelTree(ExpandConstant('{app}\{#Exe}.old'), False, True, False);
+    DelTree(ExpandConstant('{app}\_internal.old'), True, True, True);
+  end;
+end;
+
+procedure DeinitializeSetup();
+var R: Integer;
+begin
+  try
+    if Begun and not Done then PutAllBack();
+    { started by the program itself to bring it up to date: open it again, also when that has failed }
+    if (ExpandConstant('{param:RELAUNCH|0}') = '1') and not CheckForMutexes('EE2-PriceOverlay') then
+      Exec(ExpandConstant('{app}\{#Exe}'), '', '', SW_SHOWNORMAL, ewNoWait, R);
+  except
+    Log(GetExceptionMessage);
+  end;
+end;
+
 function CloseRunning(): Boolean;
 var R: Integer;
 begin
@@ -92,7 +146,13 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  if CloseRunning() then Result := '' else Result := CustomMessage('StillRunning');
+  Result := '';
+  if not CloseRunning() then Result := CustomMessage('StillRunning')
+  else if SetAside(ExpandConstant('{app}\{#Exe}')) and SetAside(ExpandConstant('{app}\_internal')) then Begun := True
+  else begin
+    PutAllBack();
+    Result := CustomMessage('InUse');
+  end;
 end;
 
 function InitializeUninstall(): Boolean;

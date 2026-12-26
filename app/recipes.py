@@ -3,8 +3,26 @@ All strips are found and read at once. What has been read is known again by its 
 import re
 import numpy as np, cv2
 
-HIGH, STEP = (33, 43), (43, 51)                  # height of a strip, and from one to the next
+HIGH, TALL = (33, 43), (66, 80)                  # height of a strip, and of a row with two of them
 COUNT = re.compile(r'(?:^|\s)(\d{1,3})\s*[xX×]\s*(\S.*)$')
+
+
+def _rows(v):
+    """v: brightness of the paper column, one value for each line of the picture. -> [[(y0, y1)] or [(y0, y1), (y0, y1)]] for each row
+    With many runes a row is two strips high: runes in the upper one, the text in the lower one, and hardly a line between them."""
+    p = cv2.morphologyEx((v > 134).astype(np.uint8).reshape(-1, 1), cv2.MORPH_CLOSE, np.ones((5, 1), np.uint8)).ravel()          # the frames of the runes are thin dark lines
+    q = np.flatnonzero(np.diff(np.r_[0, p, 0].astype(np.int8))); out = []
+    for y, z in zip(q[::2].tolist(), q[1::2].tolist()):
+        if HIGH[0] <= z - y <= HIGH[1]: out.append([(y, z)])
+        elif TALL[0] <= z - y <= TALL[1]: m = y + 37 + int(np.argmin(v[y + 37:y + 43])); out.append([(y, m), (m + 1, z)])
+    return out
+
+
+def _paper(img, g, x0, y, z):
+    """Is this paper, a little yellow? -> where it really ends (the run may have gone on, or stopped at a letter) or None"""
+    t = np.median(g[y + 3:y + 9, x0:x0 + 560], 0); low = t < .8 * np.median(t[8:200]); end = np.flatnonzero(low[100:-2] & low[101:-1] & low[102:])
+    if not len(end): return None
+    x1 = x0 + 100 + int(end[0]); c = np.median(img[y + 3:y + 9, x0 + 8:x1 - 12].reshape(-1, 3), 0); return x1 if 6 < c[2] - c[0] < 60 and c[2] >= c[1] >= c[0] else None
 
 
 def strips(img):
@@ -17,13 +35,11 @@ def strips(img):
         k = np.bincount(b // 4); r = int((k[:-1] + k[1:]).argmax() if len(k) > 1 else 0) * 4; near = np.abs(b - r - 2) <= 8
         if near.sum() < 6: break
         x1 = int(np.median(b[near])); x0 = max(x1 - 330, int(np.percentile(a[near], 60))); a, b = a[~near], b[~near]
-        p = np.percentile(g[:, x0 + 8:x1 - 12:3], 62, 1) > 134; q = np.flatnonzero(np.diff(np.r_[0, p, 0].astype(np.int8))); s = [(int(y), int(z)) for y, z in zip(q[::2], q[1::2]) if HIGH[0] <= z - y <= HIGH[1]]
-        for y, z in s:                                                         # paper: a little yellow; darker right above and below
-            t = np.median(g[y + 3:y + 9, x0:x0 + 560], 0); low = t < .8 * np.median(t[8:200]); end = np.flatnonzero(low[100:-2] & low[101:-1] & low[102:])
-            if not len(end): continue
-            x1 = x0 + 100 + int(end[0])                                        # where the paper really ends: the run may have gone on, or stopped at a letter
-            c = np.median(img[y + 3:y + 9, x0 + 8:x1 - 12].reshape(-1, 3), 0)
-            if 6 < c[2] - c[0] < 60 and c[2] >= c[1] >= c[0] and np.median(g[max(0, y - 4):y - 1, x0 + 8:x1 - 12]) < 128 and np.median(g[z + 1:z + 4, x0 + 8:x1 - 12]) < 128: out.append((x1 - 330, x1, y, z))
+        for row in _rows(np.percentile(g[:, x0 + 8:x1 - 12:3], 62, 1)):
+            E = [_paper(img, g, x0, *s) for s in row]
+            if None in E or max(E) - min(E) > 6 or E[-1] < 330: continue
+            x1 = E[-1]; y, z = row[0][0], row[-1][1]                          # darker right above and below
+            if np.median(g[max(0, y - 4):y - 1, x0 + 8:x1 - 12]) < 128 and np.median(g[z + 1:z + 4, x0 + 8:x1 - 12]) < 128: out += [(x1 - 330, x1, *s) for s in row]
     out = sorted(out, key=lambda t: t[2]); return [t for i, t in enumerate(out) if not any(abs(o[1] - t[1]) < 12 and o[2] < t[3] and t[2] < o[3] for o in out[:i])]
 
 
@@ -46,8 +62,8 @@ class Recipes:
         S = strips(img)
         if not S: return [], None
         g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY); new, rows = [], []
-        for x0, x1, y0, y1 in S:
-            w = _word(g, x0, x1, y0, y1)
+        for i, (x0, x1, y0, y1) in enumerate(S):
+            w = None if any(abs(o[1] - x1) < 12 and 0 <= o[2] - y1 <= 3 for o in S[i + 1:]) else _word(g, x0, x1, y0, y1)          # the upper half of a row has only runes
             if not w: continue
             k = next((k for k in self.known if _same(k[0], w[0])), None)
             if k is None: k = [w[0], None, 0, 0]; self.known.append(k)

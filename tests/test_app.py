@@ -1,10 +1,10 @@
 """Run with: python -m unittest discover -s tests   (no game, no network and no EE2 needed)"""
-import gzip, http.server, json, os, pathlib, sys, tempfile, threading, time, unittest
+import gzip, hashlib, http.server, io, json, os, pathlib, shutil, sys, tempfile, threading, time, unittest
 from unittest import mock
 HOME = os.environ['EE2PO_HOME'] = tempfile.mkdtemp(prefix='ee2po-test-'); os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app')); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2, numpy as np
-import ee2, hover, main, names, overlay, panel, panels, paths, prices, recipes, exchange, rules, stats, store, text, tooltip, trade, worker
+import ee2, hover, main, names, overlay, panel, panels, paths, prices, recipes, exchange, rules, stats, store, text, tooltip, trade, update, worker
 
 VALUE = {'Divine Orb': 1., 'Chaos Orb': .04, 'Exalted Orb': .0034}
 val = lambda d: sum(VALUE[k] * n for k, n in d.items())
@@ -416,6 +416,50 @@ class GroundTest(unittest.TestCase):
         g, r = self.ground(['Superior Orb of Chance']); self.assertEqual(g.read(self.scene('Superior Orb'), now=0)[0]['name'], 'Orb of Chance')
 
 
+class UpdateTest(unittest.TestCase):
+    """A new version is only ever put in when it comes from the releases of this project and is the file GitHub names."""
+    FILE = b'installer' * 20000
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(); self.lines = []; self.started = []; self.asked = []; self.body = self.FILE; self.stop = threading.Event(); D = os.path.join(self.dir, 'update')
+        for k, v in dict(DIR=D, STATE=os.path.join(D, 'state.json'), VERSION='1.10.0', _open=self.open).items(): q = mock.patch.object(update, k, v); q.start(); self.addCleanup(q.stop)
+        q = mock.patch.object(update.subprocess, 'Popen', lambda a, **k: self.started.append((a, k))); q.start(); self.addCleanup(q.stop); self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def open(self, url): self.asked.append(url); return io.BytesIO(json.dumps(self.api).encode() if url == update.API else self.body)
+
+    def release(self, v='1.11.0', **k):
+        a = dict(name=f'EE2-Price-Overlay-Setup-{v}.exe', size=len(self.FILE), digest='sha256:' + hashlib.sha256(self.FILE).hexdigest(), browser_download_url=f'{update.FILES}v{v}/EE2-Price-Overlay-Setup-{v}.exe'); a.update(k)
+        self.api = dict(tag_name='v' + v, assets=[dict(name='SHA256.txt'), a]); return update.latest()
+
+    def new(self): u = update.Updater(self.lines.append); return u, u.start()
+
+    def test_whole_way(self):
+        r = self.release(); u, w = self.new(); self.assertEqual((r['version'], w), ('v1.11.0', '')); self.assertTrue(u.fetch(r, self.stop)); self.assertEqual(u.ready, 'v1.11.0'); self.assertEqual(self.new()[1], 'ready')          # also after a restart
+        self.assertTrue(u.fetch(r, self.stop)); self.assertEqual(len(self.asked), 2); u.tidy(); self.assertTrue(os.path.exists(update.STATE)); self.assertTrue(u.install('th')); a, k = self.started[0]
+        self.assertEqual(open(a[0], 'rb').read(), self.FILE); self.assertTrue({'/SILENT', '/RELAUNCH=1', '/LANG=th', '/MERGETASKS=!desktopicon,!autostart', f'/DIR={update.HOME}'} <= set(a)); self.assertFalse(any(x.startswith('_PYI') for x in k['env']))
+        with mock.patch.object(update, 'VERSION', '1.11.0'): u, w = self.new(); self.assertEqual(w, 'done'); u.tidy(); self.assertFalse(os.path.exists(update.DIR)); self.assertEqual(self.new()[1], '')
+
+    def test_not_ours(self):
+        """Another address, another checksum, another size: nothing is started."""
+        for k in (dict(browser_download_url='https://example.com/EE2-Price-Overlay-Setup-1.11.0.exe'), dict(digest=None), dict(digest='md5:' + 'a' * 32), dict(size=0), dict(name='other.exe'), dict(browser_download_url=update.FILES.replace('https', 'http') + 'v1.11.0/x.exe')):
+            r = self.release(**k); self.assertEqual((r['version'], r['url']), ('v1.11.0', ''), k); self.assertFalse(self.new()[0].fetch(r, self.stop))
+        for body in (self.FILE[:-1], self.FILE + b'x', b'X' + self.FILE[1:], b''): self.body = body; u = self.new()[0]; self.assertFalse(u.fetch(self.release(), self.stop)); self.assertIsNone(u.ready); self.assertFalse(u.install()); self.assertFalse(os.path.exists(update.DIR))
+        self.body = self.FILE; u = self.new()[0]; u.fetch(self.release(), self.stop); open(u._file(), 'ab').write(b'x'); self.assertFalse(u.install()); self.assertEqual((self.started, self.new()[1]), ([], ''))          # changed after it was loaded
+
+    def test_gives_up(self):
+        """An installer that does not help is tried twice, then never again; the next version gets a new chance."""
+        u = self.new()[0]; r = self.release(); u.fetch(r, self.stop); self.assertTrue(u.install()); u, w = self.new(); self.assertEqual(w, 'ready'); self.assertTrue(u.install()); u, w = self.new(); self.assertEqual(w, ''); self.assertFalse(u.fetch(r, self.stop)); self.assertEqual(len(self.started), 2); self.assertTrue(u.fetch(self.release('1.11.1'), self.stop))
+        def no(*a, **k): raise PermissionError('Access is denied')
+        with mock.patch.object(update.subprocess, 'Popen', no): self.assertFalse(u.install()); n = len(self.asked); self.assertTrue(u.fetch(self.release('1.11.1'), self.stop)); self.assertEqual(len(self.asked), n + 1); self.assertFalse(u.install()); self.assertFalse(u.fetch(self.release('1.11.1'), self.stop))          # blocked: not loaded again
+
+    def test_interrupted(self):
+        """Ended while loading, a damaged note, no network."""
+        self.stop.set(); u = self.new()[0]; self.assertFalse(u.fetch(self.release(), self.stop)); self.assertEqual(self.new()[1], ''); u = self.new()[0]; u.tidy(); self.assertFalse(os.path.exists(update.DIR))
+        for bad in ('{', '[]', '{"version": 3}', '{"version": "9", "name": "x", "sha": "y", "tries": "z"}', '{"version": "9", "name": "../../x", "sha": "y"}'): os.makedirs(update.DIR, exist_ok=True); pathlib.Path(update.STATE).write_text(bad); self.assertEqual(self.new()[1], '', bad)
+        for api in ({}, [], dict(tag_name='v2'), None): self.api = api; r = update.latest(); self.assertTrue(r is None or r['url'] == '')
+        self.assertFalse(update.installed())          # a copy that runs from the source
+
+
 class RecipeTest(unittest.TestCase):
     TEXT = ['3x Orb of Alchemy', '1x Swift Alloy', '2x Exalted Orb', '12x Regal Orb']
 
@@ -435,6 +479,20 @@ class RecipeTest(unittest.TestCase):
         for x, y in ((74, 200), (713, 301)):
             r = recipes.Recipes(o); got, at = r.read(self.scene(self.TEXT, x, y), ix); self.assertEqual([(i['n'], i['name']) for i in got], want, r.fresh); self.assertTrue(all(abs(i['x'] + i['w'] - x - 493) < 5 and abs(i['y'] - y - 47 * k) < 3 for k, i in enumerate(got))); self.assertTrue(at[0] < x and at[1] < y and at[0] + at[2] > x + 480 and at[1] + at[3] > y + 170)
             r.ocr = None; self.assertEqual([(i['n'], i['name']) for i in r.read(self.scene(self.TEXT[::-1], x, y), ix)[0]], want[::-1])          # moved to other places: known all the same
+
+    def tall(self, text, x, y, line, runes=6):
+        """The scene with a row of two strips above the others: runes in the upper one, the text in the lower one."""
+        im = self.scene(self.TEXT, x, y); a = y - 82; im[a - 4:a + 78, x - 4:x + 497] = (52, 72, 80); im[a:a + 73, x:x + 493] = (166, 183, 190); im[a + 39, x:x + 493] = line
+        for c in range(runes): cv2.rectangle(im, (x + 7 + 41 * c, a + 3), (x + 39 + 41 * c, a + 34), (40, 60, 120), 1); cv2.circle(im, (x + 23 + 41 * c, a + 18), 9, (30, 30, 30), 2)
+        w = cv2.getTextSize(text, cv2.FONT_HERSHEY_DUPLEX, .72, 1)[0][0]; cv2.putText(im, text, (x + 484 - w, a + 62), cv2.FONT_HERSHEY_DUPLEX, .72, (15, 18, 20), 1, cv2.LINE_AA); return im
+
+    def test_two_lines(self):
+        """Six runes and more: the text is on a line of its own below them, and the price stands beside it. The runes are not read."""
+        from ocr import Ocr
+        ix = names.NameIndex({}, ['Orb of Annulment', 'Orb of Alchemy', 'Swift Alloy', 'Exalted Orb', 'Regal Orb']); o = Ocr()
+        for line, runes in (((108, 129, 141), 6), ((150, 170, 178), 6), ((108, 129, 141), 11)):                                       # the line between them can be seen, or hardly
+            r = recipes.Recipes(o); got, at = r.read(self.tall('1x Orb of Annulment', 74, 300, line, runes), ix); self.assertEqual([(i['n'], i['name']) for i in got], [(1, 'Orb of Annulment'), (3, 'Orb of Alchemy'), (1, 'Swift Alloy'), (2, 'Exalted Orb'), (12, 'Regal Orb')], r.fresh)
+            self.assertTrue(255 < got[0]['y'] < 262 and 30 <= got[0]['h'] <= 36 and at[1] < 218, (got[0], at)); self.assertEqual(len(r.fresh), 5)
 
     def test_nothing(self):
         r = recipes.Recipes(None); self.assertEqual(r.read(np.full((1080, 1920, 3), 200, np.uint8), None), ([], None)); self.assertEqual(r.read(np.zeros((1080, 1920, 3), np.uint8), None), ([], None))

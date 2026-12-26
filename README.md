@@ -13,6 +13,9 @@
 2. ตัวติดตั้งไม่ได้เซ็นชื่อผู้เผยแพร่ Windows อาจขึ้น "Windows protected your PC" เทียบค่า SHA-256 กับ `SHA256.txt` ในหน้าเดียวกันได้ก่อนเปิด
 3. ไม่อยากติดตั้ง ใช้ไฟล์ `Portable` (.zip) แตกไฟล์แล้วเปิด `EE2 Price Overlay.exe`
 
+ตั้งแต่รุ่น 1.11 โปรแกรมที่ติดตั้งไว้**อัปเดตเอง** ไม่ต้องโหลดใหม่: โหลดรุ่นใหม่ไว้ให้ เทียบ SHA-256 แล้วติดตั้งหลังปิดเกมหรือตอนเปิดโปรแกรมครั้งถัดไป ปิดได้ในเมนู ใครใช้รุ่นเก่ากว่านั้นต้องโหลดเองอีกครั้งเดียว
+<br>Since 1.11 an installed copy **updates by itself**: it downloads the new version, compares its SHA-256 and puts it in after you close the game or at the next start. It can be switched off in the menu. From an older version, download the installer one last time.
+
 > **ถ้าขึ้น Access is denied:** เครื่องที่เปิดกฎ "Use advanced protection against ransomware" ของ Microsoft Defender จะบล็อกโปรแกรม เพราะเป็นไฟล์ใหม่ที่ไม่มีลายเซ็น Windows ทั่วไปไม่ได้เปิดกฎนี้ไว้ อย่าปิดระบบป้องกันเพื่อใช้โปรแกรมนี้
 > <br>**If it says "Access is denied":** PCs with the Microsoft Defender rule "Use advanced protection against ransomware" (off by default) block this new, unsigned program. Please do not switch protection off for it.
 
@@ -42,9 +45,10 @@ py -3.12 -m venv .venv
 | `app/rules.py` | which conditions a price check starts with: the same as in Exiled Exchange 2 |
 | `app/trade.py`, `panel.py` | price check: the search, request limits, the card |
 | `app/store.py` | remembered tabs, history, export |
+| `app/update.py` | new versions: looks for them, loads and checks the installer, runs it when no game is open |
 | `app/overlay.py`, `main.py`, `text.py` | drawing, tray menu, Thai and English texts |
 
-ออกรุ่นใหม่ / New release: change `VERSION` in `app/version.py` and `tools/release-notes.md`, then push a tag `vX.Y.Z`. GitHub builds the installer.
+ออกรุ่นใหม่ / New release: change `VERSION` in `app/version.py` and `tools/release-notes.md`, then push a tag `vX.Y.Z`. GitHub builds the installer, checks with `tools/check_update.py` that an older copy updates itself to it, and publishes it. Every installed copy then gets it by itself.
 รายชื่อไอเทมสำรอง / Fallback item names: `python tools/make_names.py <EE2 folder>`, stat texts: `python tools/make_stats.py <EE2 folder>`, tiers: `python tools/make_tiers.py <files of Path of Building>`.
 
 Third-party work: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt). Fan project, not affiliated with Grinding Gear Games, poe.ninja or Exiled Exchange 2.
