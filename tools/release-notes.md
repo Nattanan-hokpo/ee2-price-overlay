@@ -1,12 +1,13 @@
-**ติดตั้ง:** โหลด `EE2-Price-Overlay-Setup-1.6.0.exe` แล้วเปิด (ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ และไม่ต้องมี Exiled Exchange 2) ถ้ามีรุ่นเก่าอยู่ ติดตั้งทับได้เลย การตั้งค่าและข้อมูลคลังยังอยู่
+**ติดตั้ง:** โหลด `EE2-Price-Overlay-Setup-1.6.1.exe` แล้วเปิด (ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ และไม่ต้องมี Exiled Exchange 2) ถ้ามีรุ่นเก่าอยู่ ติดตั้งทับได้เลย การตั้งค่าและข้อมูลคลังยังอยู่
 
-ใหม่ใน 1.6.0: เช็กราคาตอนชี้ไอเทม ใช้เงื่อนไขแบบเดียวกับ Exiled Exchange 2
+ใหม่ใน 1.6: เช็กราคาตอนชี้ไอเทม ใช้เงื่อนไขแบบเดียวกับ Exiled Exchange 2
 - รวมต้านทาน พลังชีวิต ค่าสถานะ และความเร็วเดินจากทุกบรรทัดก่อนค้น
 - ค่าเกราะ หลบหลีก โล่พลังงาน และ DPS คิดที่คุณภาพ 20%
 - ค่าต่ำสุดในแต่ละข้อต่ำกว่าของจริง 10% แต่ไม่ต่ำกว่าค่าต่ำสุดของ tier นั้น
 - แก้โล่ทาวเวอร์ที่เคยค้นรวมกับโล่ทุกชนิด
 - แผ่นหินและศิลานำทางในเกมภาษาไทยเช็กราคาได้ครบทุกชนิดแล้ว
 - ข้อที่ไม่ค่อยมีผลกับราคาซ่อนไว้หลังปุ่ม "อีก N ข้อ"
+- 1.6.1: ยูนีคที่ใส่รูนไว้ ไม่นับบรรทัดจากรูนเป็นเงื่อนไขแล้ว
 
 ต่างจาก Exiled Exchange 2: จำนวนรูใส่รูนอ่านจากภาพไม่ได้ จึงไม่ใส่ในเงื่อนไข ถ้าม็อดสองอันรวมเป็นบรรทัดเดียว tier อาจเดาผิดเล็กน้อย และจิวเวลหรือไม้กายสิทธิ์ที่ Exiled Exchange 2 ไม่ติ๊กอะไรให้ โปรแกรมนี้จะติ๊กม็อดของชิ้นนั้นให้
 
@@ -15,7 +16,7 @@
 ไฟล์ไม่มีลายเซ็นผู้เผยแพร่ Windows อาจเตือน และเครื่องที่เปิดกฎป้องกัน ransomware ขั้นสูงของ Defender จะบล็อก (Access is denied)
 
 ---
-**New in 1.6.0:** the price check on the item under the mouse starts with the same conditions as Exiled Exchange 2. Resistances, life, attributes and movement speed are added up over all lines; defences and DPS count as with 20% quality; each minimum is 10% below the value but never below the worst roll of its tier. Tower shields are no longer searched among all shields, and all tablets and waystones are recognised in the Thai game. Conditions that hardly ever matter are behind a "N more" button.
+**New in 1.6:** the price check on the item under the mouse starts with the same conditions as Exiled Exchange 2. Resistances, life, attributes and movement speed are added up over all lines; defences and DPS count as with 20% quality; each minimum is 10% below the value but never below the worst roll of its tier. Tower shields are no longer searched among all shields, and all tablets and waystones are recognised in the Thai game. Conditions that hardly ever matter are behind a "N more" button. 1.6.1: runes in a unique no longer count as a condition.
 
 Different from Exiled Exchange 2: the number of rune sockets cannot be read from the picture, the tier can be off a little when two modifiers share one line, and where Exiled Exchange 2 switches nothing on (jewels, wands) the modifiers of the item are switched on here.
 

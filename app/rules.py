@@ -169,6 +169,9 @@ def lines(it, stats, tiers, rolls, used=None):
         s = stats.stats[m['stat']]; row = stats.rows[m['row']]; sign = -1 if m['negate'] else 1; const = row[2] is not None and '#' not in row[0]; shown = [abs(x) if m['negate'] else x for x in m['values']]; v = None if const and s[3] or not m['values'] else sum(m['values']) / len(m['values']) * (1 if const else sign)
         parts.append(dict(n=n, ref=s[0], better=s[1], ids=s[2], option=int(row[2]) if s[3] and row[2] is not None else None, inv=s[4], dp=s[5] if len(s) > 5 else 0, dec=any(x != int(x) for x in m['values']), kind=m['kind'], stat=m['stat'], text=m['text'], neg=m['negate'], shown=shown, value=v, lo=None, hi=None, tier=None,
                           const=const, rich=len(row) > 5 and bool(row[5])))
+    if not it['corrupted'] and it['cls'] in ARMOUR | WEAPON:                                  # light blue without a corruption: a rune, also one the trade site has no condition for
+        for p in parts:
+            if p['kind'] == 'enchant': p['kind'] = 'rune'
     if it['corrupted'] and not any(p['kind'] == 'enchant' for p in parts):                 # the corruption looks like a rune
         p = next((p for p in parts if p['kind'] == 'rune' and p['ids'].get('enchant') and p['value'] is not None and tiers.corrupted(it['base'], _number(p['ids']), p['shown'])), None)
         if p: p['kind'] = 'enchant'

@@ -568,6 +568,11 @@ class TradeTest(unittest.TestCase):
         """Down to whole numbers, small ones with decimals, never below the worst roll of the tier."""
         for a, b in (((112, 100, 119, 1), (100, None)), ((38, 36, 40, 1), (36, None)), ((100, None, None, 1), (90, None)), ((1.55, 1.11, 2.1, 1, 2), (1.45, None)), ((-15, -20, -12, -1), (None, -13)), ((18, 15, 15, 0), (18, 18)), ((1.38, None, None, 1, True), (1.24, None))): self.assertEqual(rules.limits(*a), b, a)
 
+    def test_rune_of_a_unique(self):
+        """What the player socketed says nothing about the price."""
+        it = self.item(); q = self.i.lines(['20% increased chance to Shock'], (), ('enchant',))[0]; q['kind'] = 'enchant'; q['ids'] = self.i.stats[q['stat']][2].get('enchant') or []; it['mods'] = it['mods'][:2] + [q]
+        on = lambda **k: [r['ref'] for r in trade.plan(dict(it, **k), self.i)['rows'] if r['on']]; self.assertEqual(len(on()), 2); self.assertEqual(len(on(corrupted=True)), 3)
+
     def test_tiers(self):
         t = rules.Tiers(); life, both = 3299347043, t.split('Ruby Ring', {3299347043: [112.]}); self.assertEqual(both[0][life][:2], ([100], [119])); self.assertEqual(len(both[1]), 1); self.assertIsNone(t.split('Ruby Ring', {life: [9999.]})[0][life]); self.assertIsNone(t.split('No Such Base', {life: [112.]})[0][life])
         self.assertAlmostEqual(rules._chance([(1, 6), (1, 6)], 7), 1 / 6); self.assertEqual(t.implicit('Ruby Ring', [stats.plain('#% to Fire Resistance')], [25.]), ([20], [30]))
