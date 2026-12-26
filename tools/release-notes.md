@@ -8,6 +8,13 @@
 
 แก้ใน 1.11: หน้าชุดรูปอักขระ
 - แถวที่ใช้รูน 6 ตัวขึ้นไป ชื่อของรางวัลอยู่คนละบรรทัดกับรูน เดิมไม่มีราคา ตอนนี้ขึ้นแล้ว
+- บางแถวราคาหาย เพราะอ่านเลข 1 เป็นตัว I ตอนนี้อ่านซ้ำหลายขนาดจนแน่ใจ
+- ชื่อที่ลงท้ายด้วย "ชั้นสูง" บางครั้งถูกตัดเหลือชื่อสั้น ราคาจึงผิดชิ้น แก้แล้ว
+- แถวที่เคยอ่านแล้วถูกจำไว้ในเครื่อง ปิดเปิดโปรแกรมใหม่ราคาก็ขึ้นทันที
+- จอที่ปรับมืดหรือสว่างกว่าปกติก็อ่านได้
+
+แก้ใน 1.11: ตอนดึงราคาใหม่
+- เดิมทุกครั้งที่ราคาใหม่มา โปรแกรมหยุดอ่านจอ 1-2 วินาที และต้องอ่านป้ายบนพื้นใหม่หมด ตอนนี้ราคาเก่าค้างแสดงไว้ แล้วเปลี่ยนเป็นราคาใหม่เมื่อพร้อม
 
 ต่างจาก Exiled Exchange 2: จำนวนรูใส่รูนอ่านจากภาพไม่ได้ จึงไม่ใส่ในเงื่อนไข ถ้าม็อดสองอันรวมเป็นบรรทัดเดียว tier อาจเดาผิดเล็กน้อย และจิวเวลหรือไม้กายสิทธิ์ที่ Exiled Exchange 2 ไม่ติ๊กอะไรให้ โปรแกรมนี้จะติ๊กม็อดของชิ้นนั้นให้
 
@@ -18,7 +25,9 @@
 ---
 **New in 1.11:** the program updates by itself. Download this version one last time; after that a new one is loaded in the background, compared with its SHA-256, and put in one minute after you close the game or at the next start of the program. "Update to ..." in the menu does it at once, and the same menu switches it off. When an update fails, the old version is put back and opened again. The portable copy only tells you that there is a new version.
 
-**Fixed in 1.11:** in the list of rune combinations, rows with six runes or more have the reward on a line of its own below the runes. These rows had no price.
+**Fixed in 1.11:** in the list of rune combinations, rows with six runes or more have the reward on a line of its own below the runes. These rows had no price. A "1x" read as "IXx" no longer costs a row its price, a name with marks above its letters is no longer cut short (which gave the price of another item), rows are remembered after a restart, and dark or bright screens work too.
+
+**Fixed in 1.11:** when new prices arrive the old ones stay on the screen until the new ones are ready. Before, the program stopped reading for one or two seconds every 15 minutes and had to read all labels on the ground again.
 
 Different from Exiled Exchange 2: the number of rune sockets cannot be read from the picture, the tier can be off a little when two modifiers share one line, and where Exiled Exchange 2 switches nothing on (jewels, wands) the modifiers of the item are switched on here.
 

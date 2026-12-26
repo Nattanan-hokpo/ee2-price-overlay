@@ -20,6 +20,7 @@ EE2 Price Overlay
   - ราคาในแต่ละช่องของคลังและกระเป๋า
   - ราคาบนของรางวัลให้เลือกในหน้าบรรณาการ (Ritual) และของในร้าน NPC
   - ราคาทุกแถวในหน้าชุดรูปอักขระ ขึ้นพร้อมกันทันทีที่เปิด คิดตามจำนวนแล้ว (3x = ราคารวม 3 ชิ้น)
+    แถวที่เคยอ่านแล้วจะถูกจำไว้ในเครื่อง (data\rows.npz) เปิดครั้งต่อไปราคาจึงขึ้นทันที
     แถวที่เป็นสกิล หินเสริม ของยูนิคแบบสุ่ม และกองเวรีเซียม ไม่มีป้าย เพราะ poe.ninja ไม่มีราคาของพวกนี้
   - ราคาต่อ 1 ชิ้น บนไอคอนทุกช่องในหน้าเลือกเงินตราตอนแลกค่าเงิน ชื่อที่เคยอ่านแล้วจะถูกจำไว้ในเครื่อง (data\words.npz) ครั้งต่อไปราคาจึงขึ้นทันที
   - มูลค่าคลังทั้งหมด แยกตามแท็บ กองที่แพงที่สุด และราคาที่ขึ้นลงใน 7 วัน
@@ -53,6 +54,7 @@ EE2 Price Overlay
 ราคาอัปเดตเอง
   ตราบใดที่โปรแกรมเปิดอยู่ จะดึงราคาใหม่จาก poe.ninja เองทุก 15 นาที แม้ไม่ได้เปิดเกม
   เปลี่ยนเป็น 10, 30 หรือ 60 นาทีได้ในเมนู ถ้าเน็ตหลุดจะลองใหม่เองจนกว่าจะได้
+  ระหว่างรอราคาใหม่ ราคาเก่ายังแสดงอยู่ตลอด แล้วเปลี่ยนเป็นราคาใหม่เองเมื่อโหลดเสร็จ
   (poe.ninja เองเปลี่ยนราคาอย่างมากทุก 10 นาที ดึงถี่กว่านั้นไม่ช่วย)
   เมื่อขึ้นลีกใหม่ โปรแกรมจะเปลี่ยนลีกให้เอง หรือเลือกเองในเมนู
 
@@ -122,6 +124,7 @@ Price check
 Prices update by themselves
   While the program is open it gets new prices from poe.ninja every 15 minutes, with or without the game (10, 30 or
   60 in the menu). After a failure it tries again by itself. A new league is picked up automatically.
+  The old prices stay on the screen until the new ones are ready.
 
 The program updates by itself (since 1.11)
   It looks for a new version when it starts and every 6 hours, downloads it (about 65 MB, slowly while you play) and puts it in
@@ -139,6 +142,7 @@ Good to know
   - Items to choose from in a ritual and in the shops of NPCs get tags as well, as far as poe.ninja has a price for them.
   - The list of rune combinations shows the price of every row at once, for the whole stack (3x = the price of three). Rows with
     skills, supports, a random unique or a pile of Verisium have none: poe.ninja does not list them.
+    Rows are remembered in data\rows.npz, so the next time their prices are there at once.
   - The window in which a currency is chosen for the currency exchange shows the price of one piece on every icon. Names are read once and kept in data\words.npz, so the next time the prices are there at once.
   - The × of a card closes it; the prices on the items stay. The small button or the menu brings it back.
   - The tags in the stash and on the ground use poe.ninja, so rares and waystones have none: point at them instead.

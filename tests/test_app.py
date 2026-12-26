@@ -504,11 +504,52 @@ class RecipeTest(unittest.TestCase):
         for a, b, n, want in (('3x Regal Orb', 'Xx Regal Orb', '3x', [3]), ('3x Regal Orb', '2x Regal Orb', '3x', [3]), ('3x Regal Orb', '2x Regal Orb', '8x', []), ('3x Regal Orb', '3x Regal Orb', '', [3])): del said[:]; self.assertEqual([i['n'] for i in recipes.Recipes(reader(a, b, n)).read(im, index)[0]], want, (a, b, n))
         del said[:]; r = recipes.Recipes(reader('abc', 'abc', '')); [r.read(im, index) for _ in range(6)]; self.assertEqual(len(said), 6)
 
+    def test_count(self):
+        for t, want in (('3x Regal Orb', ({3}, True)), ('12x Regal Orb', ({12}, True)), ('IXx Regal Orb', ({1}, False)), ('I1x RegalOrb', ({1, 11}, False)), ('1% Regal Orb', ({1}, True)), ('] 1x Regal Orb', ({1}, True)), ('|K1x Regal Orb', ({1}, False)), ('Regal Orb', None), ('5 Regal Orb', None)):
+            c = recipes.count(t); self.assertEqual(c and c[:2], want, t)
+        index = type('I', (), dict(find=lambda self, t: 'Regal Orb' if 'Regal' in t else None))(); im = self.scene(['1x Regal Orb']); none = lambda self, ink: set()
+        for says, want in ((['IXx Regal Orb', 'I1x RegalOrb'], [1]), (['1x Regal Orb', 'I1x Regal Orb'], [1]), (['11x Regal Orb', 'I1x Regal Orb'], [11]), (['I1x Regal Orb', 'I1x Regal Orb'], []), (['Regal Orb', 'Regal Orb', 'x Regal Orb', '1x Regal Orb', '1x Regal Orb'], [1])):
+            q = iter(says + ['?'] * 9); o = type('O', (), dict(read=lambda self, p, batch=8, digits=False: [(next(q), .9)]))()
+            with mock.patch.object(recipes.Recipes, '_count', none): a = recipes.Recipes(o); [a.read(im, index) for _ in range(3)]; self.assertEqual([i['n'] for i in a.read(im, index)[0]], want, says)          # looked at again in other sizes
+
+    def test_kept(self):
+        """What has been read is there at once after a restart; another language or a broken file starts from nothing."""
+        from ocr import Ocr
+        ix = names.NameIndex({}, ['Orb of Alchemy', 'Swift Alloy', 'Exalted Orb', 'Regal Orb']); f = os.path.join(HOME, 'rows.npz'); a = recipes.Recipes(Ocr(), f, 'th'); im = self.scene(self.TEXT); got = a.read(im, ix); a.save(); self.assertEqual(len(got[0]), 4)
+        self.assertEqual(recipes.Recipes(None, f, 'th').read(im, ix), got); self.assertEqual(recipes.Recipes(None, f, 'en').known, {}); pathlib.Path(f).write_bytes(b'broken'); b = recipes.Recipes(None, f, 'th'); self.assertEqual(b.known, {}); self.assertIn('not used', b.fresh[0]); os.remove(f)
+
+    def test_marks(self):
+        """Dark marks above the letters are not the end of the paper, else 'Chaos Orb' would be left of 'Chaos Orb + something'."""
+        im = self.scene(self.TEXT)
+        for k in range(4): a = 300 + 47 * k; im[a + 4:a + 9, 214 + 440:214 + 452] = (15, 18, 20)
+        self.assertEqual([t[1] for t in recipes.strips(im)], [t[1] for t in recipes.strips(self.scene(self.TEXT))])
+
     def test_worker(self):
         """The prices stand at the strips, and these are not read as labels on the ground."""
         w = HoverTest().worker(); w.scan.panels = panels.Panels(); w.cfg.update(show_ground=True, show_session=False, show_inventory=True, show_stash=True); masks = []; w.follow = type('F', (), dict(known=lambda s, t: [], offer=lambda s, v, r, t, l: masks.append(l), clear=lambda s: None))(); w.uniques = {}
         w.prices = type('P', (), dict(by_name={'Regal Orb': dict(value=1., kind='x')}, on_base={}))(); w.ground = type('G', (), dict(read=lambda s, im, mask=None, sure=(): masks.append(mask) or [], fresh=[], index=None))(); w.recipes = type('R', (), dict(fresh=[], read=lambda s, im, ix: ([dict(name=n, n=2, x=500, y=300, w=90, h=38) for n in ('Regal Orb', 'Mirror')], (190, 294, 512, 50))))()
         st = w.look(np.zeros((1080, 1920, 3), np.uint8), (5, 5)); self.assertEqual([i['name'] for i in st['ground']], ['Regal Orb']); self.assertEqual((masks[0][270, 400], masks[0][100, 400], len(masks[1])), (0, 1, 1))
+
+
+class BookTest(unittest.TestCase):
+    """New prices are prepared on the side. Until they are ready the old ones are used, and labels that are known stay known."""
+    def test_swap(self):
+        go, made, w = threading.Event(), [], HoverTest().worker(); w.names, w.icon_names, w.uniques, w.tip = {}, {}, {}, False; w.ocr = None; w.scan = type('S', (), dict(book=None))(); w.store = type('S', (), dict(note=lambda s, f: None))(); w.cfg['language'] = 'th'
+        class P:
+            version, by_name = 1, {'Regal Orb': dict(value=1., kind='x')}
+            def decoys(self, i): return []
+        def book(p, d):
+            if made: go.wait(5)
+            made.append(1); return type('B', (), dict(one=type('K', (), dict(K=len(made)))))()
+        p = w.prices = P(); w.book_version, w.making, w.made = -1, None, None
+        with mock.patch.object(worker, 'Book', book), mock.patch.object(worker, 'Recipes', lambda *a: 'r'), mock.patch.object(worker, 'Exchange', lambda *a: 'x'):
+            w._book(); a = w.scan.book; self.assertEqual((w.book_version, a.one.K), (1, 1)); w.ground.known = [[0, 9, 'Regal Orb', 1, 0, 0.], [0, 9, None, 1, 0, 0.]]; g = w.ground
+            p.version = 2; t = time.monotonic(); [w._book() for _ in range(5)]; self.assertLess(time.monotonic() - t, .5); self.assertIs(w.scan.book, a); self.assertIs(w.ground, g)          # nothing waits
+            go.set(); end = time.monotonic() + 5
+            while not w.made and time.monotonic() < end: time.sleep(.01)
+            w.tip = True; w._book(); self.assertIs(w.scan.book, a); w.tip = False; w._book(); self.assertEqual((w.book_version, w.scan.book.one.K, len(made)), (2, 2, 2)); self.assertEqual([k[2] for k in w.ground.known], ['Regal Orb'])
+            def bad(p, d): raise OSError('no pictures')
+            with mock.patch.object(worker, 'Book', bad): p.version = 3; w._book(); time.sleep(.2); w._book(); self.assertEqual((w.book_version, w.scan.book.one.K), (2, 2))          # failed: the old ones stay
 
 
 class ExchangeTest(unittest.TestCase):

@@ -31,7 +31,7 @@ def tally(items):
 class Worker(threading.Thread):
     def __init__(self, cfg, publish, log):
         super().__init__(daemon=True); self.cfg, self.publish, self.log = cfg, publish, log
-        self.stop, self.reload = threading.Event(), threading.Event(); self.status = T('starting'); self.want = None; self.prices = None; self.forget = False; self.book_version = -1; self.now = False
+        self.stop, self.reload = threading.Event(), threading.Event(); self.status = T('starting'); self.want = None; self.prices = None; self.forget = False; self.book_version = -1; self.now = False; self.making = self.made = None          # book_version: of the prices the pictures and names in use belong to
         self.caches, self.inv_cache, self.cur, self.settle, self.last = {}, {}, None, 0, None; self.enabled = True
         self.title_ok = None; self.store = None; self.game = None; self.ms = 0; self.logged = set(); self.cam = Camera(log); self.follow = Follower(self.cam, log)
         self.uniques = {}; self.frame, self.tip, self.nudge, self.preview, self.mid = None, False, threading.Event(), False, (0., False); self.pick, self.picks, self.asked, self.rush, self.exchange = None, {}, 0., False, None          # pick: slots to choose from in the middle (what panels.offer says, and the place of the red cross)
@@ -81,10 +81,23 @@ class Worker(threading.Thread):
         p = self.prices; return T('icons', p.todo) if p.todo > 0 else T('no_prices') if p.fails else T('loading')
 
     def _book(self):
-        if self.prices.version == self.book_version: return
-        v = self.prices.version; self.scan.book = Book(self.prices, self.prices.decoys(self.icon_names)); self.book_version = v
-        self.ground = Ground(self.ocr, names.NameIndex(self.names, self.prices.by_name)); self.recipes = getattr(self, 'recipes', None) or Recipes(self.ocr); self.exchange = getattr(self, 'exchange', None) or Exchange(self.ocr, os.path.join(DATA, 'words.npz'), self.cfg['language']); self.caches, self.inv_cache = {}, {}
+        """The pictures and names that go with the prices. For newer prices they are made on the side: until they are ready everything goes on with the old ones, and no price goes away in between."""
+        p, v = self.prices, self.prices.version
+        if v == self.book_version: return
+        if self.book_version < 0: self._make(p, v)
+        elif self.making != (p, v): self.making = (p, v); threading.Thread(target=self._make, args=(p, v), daemon=True).start()
+        m = self.made
+        if not m or m[0] is not p or m[1] <= self.book_version or self.tip and self.book_version >= 0: return          # a description hides slots: these could not be read again now
+        self.made = None; old = getattr(self, 'ground', None); self.scan.book, index, self.book_version = m[2], m[3], m[1]
+        self.ground = Ground(self.ocr, index); self.ground.known = [k for k in old.known if k[2]] if old else []; lang = self.cfg['language']
+        self.recipes = getattr(self, 'recipes', None) or Recipes(self.ocr, os.path.join(DATA, 'rows.npz'), lang); self.exchange = getattr(self, 'exchange', None) or Exchange(self.ocr, os.path.join(DATA, 'words.npz'), lang); self.caches, self.inv_cache = {}, {}
         self.store.note(self.value); self.log(f'book ready: {self.scan.book.one.K} icons')
+
+    def _make(self, p, v):
+        try: self.made = (p, v, Book(p, p.decoys(self.icon_names)), names.NameIndex(self.names, p.by_name))
+        except Exception:
+            if self.book_version < 0: raise
+            self.log(traceback.format_exc())          # the old ones stay until the next prices
 
     # ---- main loop ---------------------------------------------------------------------------------------------
     def run(self):
@@ -128,8 +141,9 @@ class Worker(threading.Thread):
         if time.time() - self.saved > 10: self.store.save(); self._words(); self.saved = time.time()
 
     def _words(self):
-        try: self.exchange.save()
-        except Exception as e: self.log(f'names not saved: {e!r}')
+        for x in (self.exchange, getattr(self, 'recipes', None)):
+            try: x and x.save()
+            except Exception as e: self.log(f'names not saved: {e!r}')
 
     def _out(self, st):
         if st is None: self.frame = self.pick = None; self.follow.clear()
