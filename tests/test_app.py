@@ -4,7 +4,7 @@ from unittest import mock
 HOME = os.environ['EE2PO_HOME'] = tempfile.mkdtemp(prefix='ee2po-test-'); os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app')); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2, numpy as np
-import ee2, hover, main, names, overlay, panel, panels, paths, prices, recipes, rules, stats, store, text, tooltip, trade, worker
+import ee2, hover, main, names, overlay, panel, panels, paths, prices, recipes, exchange, rules, stats, store, text, tooltip, trade, worker
 
 VALUE = {'Divine Orb': 1., 'Chaos Orb': .04, 'Exalted Orb': .0034}
 val = lambda d: sum(VALUE[k] * n for k, n in d.items())
@@ -294,6 +294,13 @@ class OfferTest(unittest.TestCase):
         o.update_state(dict(rect=(0, 0, 1920, 1080), scale=1., stash=None, inv=None, pick=dict(items=[it, dict(it, x=700, w=52, h=52)]), window=True, ground=[]), dict(exalted=300, chaos=25)); self.assertTrue(o.isVisible())
         q = QImage(1920, 1080, QImage.Format_ARGB32); q.fill(0); o.render(q); a = np.frombuffer(q.constBits(), np.uint8).reshape(1080, 1920, 4)[..., 3] > 0; self.assertTrue(a[384:404, 420:490].any() and a[336:352, 705:750].any()); a[300:405, 395:510] = a[300:355, 695:760] = False; self.assertFalse(a.any()); o.update_state(None, {}); self.assertFalse(o.isVisible())
 
+    def test_beside_a_name(self):
+        """In the window of the currency exchange a name begins right of the icon: the tag never reaches it, however long the price is."""
+        from PySide6.QtWidgets import QApplication; from PySide6.QtGui import QImage
+        app = QApplication.instance() or QApplication([]); o = overlay.Overlay(dict(unit='ex', hide_below_ex=0, show_session=False)); it = dict(x=405, w=39, h=39, approx=False, named=True)
+        o.update_state(dict(rect=(0, 0, 1920, 1080), scale=1., stash=None, inv=None, pick=dict(items=[dict(it, y=240, value=.01), dict(it, y=287, value=850., approx=True)]), window=True, ground=[]), dict(exalted=300, chaos=25))
+        q = QImage(1920, 1080, QImage.Format_ARGB32); q.fill(0); o.render(q); a = np.frombuffer(q.constBits(), np.uint8).reshape(1080, 1920, 4)[..., 3] > 0; self.assertTrue(a[263:279, 420:440].any() and a[310:326, 420:440].any()); self.assertFalse(a[:, 445:].any() or a[:262].any()); o.update_state(None, {})
+
     def test_price_card_beside_a_ritual(self):
         """The price check works on rewards and leaves the slots, the buttons and the bags free; it stays away from the goods of an NPC."""
         keep = hover.RITUAL((306.5, 267.25, 10, True, (937, 146)), 1920)
@@ -444,6 +451,59 @@ class RecipeTest(unittest.TestCase):
         w = HoverTest().worker(); w.scan.panels = panels.Panels(); w.cfg.update(show_ground=True, show_session=False, show_inventory=True, show_stash=True); masks = []; w.follow = type('F', (), dict(known=lambda s, t: [], offer=lambda s, v, r, t, l: masks.append(l), clear=lambda s: None))(); w.uniques = {}
         w.prices = type('P', (), dict(by_name={'Regal Orb': dict(value=1., kind='x')}, on_base={}))(); w.ground = type('G', (), dict(read=lambda s, im, mask=None, sure=(): masks.append(mask) or [], fresh=[], index=None))(); w.recipes = type('R', (), dict(fresh=[], read=lambda s, im, ix: ([dict(name=n, n=2, x=500, y=300, w=90, h=38) for n in ('Regal Orb', 'Mirror')], (190, 294, 512, 50))))()
         st = w.look(np.zeros((1080, 1920, 3), np.uint8), (5, 5)); self.assertEqual([i['name'] for i in st['ground']], ['Regal Orb']); self.assertEqual((masks[0][270, 400], masks[0][100, 400], len(masks[1])), (0, 1, 1))
+
+
+class ExchangeTest(unittest.TestCase):
+    AT = (1054, 104); ROWS = [('Orb of Alchemy', 'Greater Regal Orb', 'Perfect Regal Orb'), ('Exalted Orb', None, 'Omen of|the Liege'), ('Desert Rune',)]
+    NAMES = ['Orb of Alchemy', 'Greater Regal Orb', 'Perfect Regal Orb', 'Exalted Orb', 'Omen of the Liege', 'Desert Rune', 'Divine Orb']; WANT = [n.replace('|', ' ') for r in ROWS for n in r if n]
+
+    def scene(self, y=240, at=AT, field=True, pair=False):
+        im = np.full((1080, 1920, 3), 25, np.uint8); X, Y = at; im[Y - 10:Y + 870, X - 880:X + 40] = 85
+        if field: im[Y + 818:Y + 850, X - 484:X - 202] = 100; im[Y + 820:Y + 848, X - 482:X - 204] = 5
+        def cell(x, y, t, w=214):
+            im[y:y + 39, x - 1:x + w + 1] = 110; im[y + 1:y + 38, x:x + w] = 50; im[y + 1:y + 38, x:x + 39] = 18; cv2.circle(im, (x + 20, y + 22), 12, (90, 60, 200), -1)
+            for k, q in enumerate(t.split('|')): cv2.putText(im, q, (x + 42, y + (26 if '|' not in t else 13 + 27 * k)), cv2.FONT_HERSHEY_DUPLEX, .52, (180, 245, 250), 1, cv2.LINE_AA)
+        for k, r in enumerate(self.ROWS):
+            for c, t in zip(exchange.COLS, r):
+                if t: cell(X + c, y + 47 * k, t)
+        if pair: im[Y + 75:Y + 114, X - 539:X - 98] = 110; [cell(X + c, Y + 75, t) for c, t in zip(exchange.PAIR, ('Divine Orb', 'Exalted Orb'))]; im[Y + 76:Y + 113, X - 324:X - 313] = 50
+        return im
+
+    def setUp(self): self.ix = names.NameIndex({}, self.NAMES)
+
+    def test_read(self):
+        """Every cell that can be seen as a whole, wherever the list is scrolled to; the next look and the next start of the program know the names without reading."""
+        import tempfile
+        from ocr import Ocr
+        d = tempfile.mkdtemp(); f = os.path.join(d, 'words.npz'); e = exchange.Exchange(Ocr(), f, 'th'); got = e.read(self.scene(pair=True), self.AT, self.ix)
+        self.assertEqual(sorted(i['name'] for i in got), sorted(self.WANT + ['Divine Orb', 'Exalted Orb']), e.fresh); self.assertEqual({(i['x'], i['w']) for i in got}, {(self.AT[0] + c, 39) for c in exchange.COLS + exchange.PAIR}); self.assertTrue(e.dirty); e.save(); self.assertFalse(e.dirty)
+        for y in (240, 251, 262):
+            e = exchange.Exchange(None, f, 'th'); got = e.read(self.scene(y), None, self.ix); self.assertEqual(sorted(i['name'] for i in got), sorted(self.WANT)); self.assertTrue(all(min(abs(i['y'] - y - 47 * k) for k in range(3)) < 3 for i in got)); self.assertTrue(e.moved); e.read(self.scene(y), None, self.ix); self.assertFalse(e.moved)
+        self.assertEqual(exchange.Exchange(None, f, 'en').known, {})                # another language: other words
+        open(f, 'wb').write(b'broken'); e = exchange.Exchange(None, f, 'th'); self.assertEqual(e.known, {}); self.assertIn('not used', e.fresh[0]); os.remove(f); os.rmdir(d)
+
+    def test_closed(self):
+        """Nothing is said without the window; a description that lies over it takes only the tags that it covers."""
+        said = []; o = type('O', (), dict(read=lambda s, p, n=8, d=False: said.append(len(p)) or [('Exalted Orb', .9)] * len(p)))(); e = exchange.Exchange(o)
+        for im in (np.zeros((1080, 1920, 3), np.uint8), np.full((1080, 1920, 3), 120, np.uint8), self.scene(field=False)): self.assertIsNone(e.read(im, self.AT, self.ix))
+        self.assertIsNone(e.read(self.scene(), None, self.ix)); self.assertEqual(said, []); self.assertEqual(len(e.read(self.scene(), self.AT, self.ix)), 5)          # the name in two lines is nonsense for this reader
+        im = self.scene(field=False); self.assertEqual(len(e.read(im, None, self.ix)), 5); im[230:285, 700:1100] = 12; self.assertEqual(len(e.read(im, None, self.ix)), 3)          # over the end of one cell and all of the next
+        self.assertIsNone(e.read(np.full((1080, 1920, 3), 60, np.uint8), None, self.ix)); self.assertIsNone(e.at); self.assertEqual(len(e.read(self.scene(), None, self.ix)), 5)          # opened again: no need to find the red cross first
+
+    def test_unsure(self):
+        """A name that is not read letter by letter needs two readings that agree; after three looks without one it is left alone."""
+        def o(*t): t = list(t); return type('O', (), dict(read=lambda s, p, n=8, d=False: [(t.pop(0) if len(t) > 1 else t[0], .9)] * len(p)))()
+        im = self.scene(); im[230:400, 400:845] = 85; im[280:400] = np.where(im[280:400] > 0, 85, 85); one = lambda r: [i['name'] for i in exchange.Exchange(r).read(im, self.AT, self.ix)]
+        self.assertEqual(one(o('Exalted Orb')), ['Exalted Orb']); self.assertEqual(one(o('Exaltd Orb', 'Exaltd Orb')), ['Exalted Orb']); self.assertEqual(one(o('Exaltd Orb', '??')), []); self.assertEqual(one(o('Exaltd Orb', 'Divine Orb')), ['Divine Orb'])
+        n = []; e = exchange.Exchange(type('O', (), dict(read=lambda s, p, b=8, d=False: n.append(1) or [('??', .1)] * len(p)))()); [e.read(im, self.AT, self.ix) for _ in range(6)]; self.assertEqual(len(n), 6)
+
+    def test_worker(self):
+        """The price of one piece on each icon, and no reading of ground labels while the window is open."""
+        w = HoverTest().worker(); w.scan.panels = panels.Panels(); w.cfg.update(show_ground=True, show_session=False, show_inventory=True, show_stash=True); w.follow = type('F', (), dict(known=lambda s, t: [], offer=lambda s, *a: None, clear=lambda s: None))(); w.uniques = {}; asked = []
+        w.prices = type('P', (), dict(by_name={'Regal Orb': dict(value=1., kind='x')}, on_base={}))(); w.ground = type('G', (), dict(read=lambda *a, **k: asked.append(1) or [], fresh=[], index=None))(); w.recipes = recipes.Recipes(None)
+        w.exchange = type('E', (), dict(fresh=['a'], moved=False, left=3, read=lambda s, im, at, ix: [dict(name=n, x=405, y=300, w=39, h=38) for n in ('Regal Orb', 'Cryptic Key')]))(); im = np.zeros((1080, 1920, 3), np.uint8)
+        st = w.look(im, (5, 5)); self.assertEqual([(i['name'], i['value'], i['named']) for i in st['pick']['items']], [('Regal Orb', 1., True)]); self.assertEqual((asked, w.rush, w.exchange.fresh), ([], True, []))
+        w.cfg['show_offer'] = False; self.assertIsNone(w.look(im, (5, 5))['pick']); w.exchange.read = lambda *a: None; w.look(im, (5, 5)); self.assertEqual((asked, w.rush), ([1], False))
 
 
 class TagTest(unittest.TestCase):

@@ -67,6 +67,8 @@ class NameIndex:
         for k in self.keys: self.by_len.setdefault(len(k), []).append(k)
         self.memo = {}
 
+    def is_exact(self, text): return norm(text) in self.exact
+
     def find(self, text):
         k = norm(text)
         if len(k) < 4 or len(re.findall(r'\d+', text)) > 1: return None      # no item has two numbers: misread level

@@ -276,11 +276,12 @@ class Overlay(Glass):
     @staticmethod
     def tone(v): return GOLD if v >= 1 else INK if v >= .1 else DIM
 
-    def pill(self, p, x, y, h, v, px, approx=False, centre=None, low=None):
+    def pill(self, p, x, y, h, v, px, approx=False, centre=None, low=None, right=None):
         """low: the other end, when it can be anything from low to v"""
         long = QFontMetricsF(self.font(px, True)).horizontalAdvance; t, _ = self.money(v); w = long(('~' if approx and low is None else '') + t) + px * 1.25 + 11
         if low is not None: gap = long(' – '); w += gap + long(self.money(low)[0]) + px * 1.25 + 4
         if centre is not None: x = centre - w / 2
+        if right is not None: x = right - w
         r = QRectF(round(x), round(y), round(w), round(h)); p.setPen(Qt.NoPen); p.setBrush(PILL); p.drawRoundedRect(r, 2, 2)
         e = self.price(p, r.right() - 3, r.center().y(), v, px, approx and low is None)
         if low is not None: self.text(p, e - gap, r.top(), gap + 2, r.height(), ' – ', px, DIM); self.price(p, e - gap, r.center().y(), low, px)
@@ -299,7 +300,8 @@ class Overlay(Glass):
             for i in s['items']:
                 if i['value'] < low: continue
                 mark = i.get('low') or 0; mid = i['x'] + i['w'] / 2
-                if side == 'pick' and i['w'] > 60: self.pill(p, 0, i['y'] + i['h'] - 21, 19, i['value'], 13.5, i['approx'], mid)          # room for a larger tag
+                if i.get('named'): self.pill(p, 0, i['y'] + i['h'] - 16, 15.5, i['value'], 11, i['approx'], right=i['x'] + i['w'])          # a name stands right of the icon
+                elif side == 'pick' and i['w'] > 60: self.pill(p, 0, i['y'] + i['h'] - 21, 19, i['value'], 13.5, i['approx'], mid)          # room for a larger tag
                 elif mark == 16: self.pill(p, 0, i['y'] + i['h'] * .81, i['h'] * .225, i['value'], 9.6, i['approx'], mid)          # a tier ends just above: thin tag on the edge below it
                 else: self.pill(p, 0, i['y'] + i['h'] - 15.5 - mark, 14.5, i['value'], 10.5, i['approx'], mid)          # tablets: above the uses left
         if self.tucked: p.end(); return                                         # the game explains an item: nothing on top of that

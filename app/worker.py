@@ -1,14 +1,16 @@
 """Background loop: look at the game a few times per second and publish what should be drawn."""
-import threading, time, traceback
+import os, threading, time, traceback
 import numpy as np, cv2
 from ctypes import wintypes as W
 import names, stats, win
 from follow import Camera, Follower
 from ground import Ground, unique
 from ocr import Ocr
+from paths import DATA
 from panels import CELL, INV, STASH
 from prices import Prices
 from recipes import Recipes
+from exchange import Exchange
 from scan import Book, Scanner
 from store import Store
 from text import t as T
@@ -32,7 +34,7 @@ class Worker(threading.Thread):
         self.stop, self.reload = threading.Event(), threading.Event(); self.status = T('starting'); self.want = None; self.prices = None; self.forget = False; self.book_version = -1; self.now = False
         self.caches, self.inv_cache, self.cur, self.settle, self.last = {}, {}, None, 0, None; self.enabled = True
         self.title_ok = None; self.store = None; self.game = None; self.ms = 0; self.logged = set(); self.cam = Camera(log); self.follow = Follower(self.cam, log)
-        self.uniques = {}; self.frame, self.tip, self.nudge, self.preview, self.mid = None, False, threading.Event(), False, (0., False); self.pick, self.picks, self.asked = None, {}, 0.          # pick: slots to choose from in the middle (what panels.offer says, and the place of the red cross)
+        self.uniques = {}; self.frame, self.tip, self.nudge, self.preview, self.mid = None, False, threading.Event(), False, (0., False); self.pick, self.picks, self.asked, self.rush, self.exchange = None, {}, 0., False, None          # pick: slots to choose from in the middle (what panels.offer says, and the place of the red cross)
 
     def visible(self):
         """Is there a game to draw on at this moment? Asked by the window, which must not wait for the next look."""
@@ -81,7 +83,7 @@ class Worker(threading.Thread):
     def _book(self):
         if self.prices.version == self.book_version: return
         v = self.prices.version; self.scan.book = Book(self.prices, self.prices.decoys(self.icon_names)); self.book_version = v
-        self.ground = Ground(self.ocr, names.NameIndex(self.names, self.prices.by_name)); self.recipes = getattr(self, 'recipes', None) or Recipes(self.ocr); self.caches, self.inv_cache = {}, {}
+        self.ground = Ground(self.ocr, names.NameIndex(self.names, self.prices.by_name)); self.recipes = getattr(self, 'recipes', None) or Recipes(self.ocr); self.exchange = getattr(self, 'exchange', None) or Exchange(self.ocr, os.path.join(DATA, 'words.npz'), self.cfg['language']); self.caches, self.inv_cache = {}, {}
         self.store.note(self.value); self.log(f'book ready: {self.scan.book.one.K} icons')
 
     # ---- main loop ---------------------------------------------------------------------------------------------
@@ -112,7 +114,7 @@ class Worker(threading.Thread):
                     if r[3] != H: img = cv2.resize(img, (round(r[2] / s), H), interpolation=cv2.INTER_AREA if s > 1 else cv2.INTER_CUBIC)
                     cx, cy = win.cursor(); st = self.look(img, ((cx - r[0]) / s, (cy - r[1]) / s), (raw, shown, s, (hwnd, r))); st['rect'], st['scale'] = r, s
                     self.status = T('ready'); self._out(st); self.ms = .8 * self.ms + .2 * (time.perf_counter() - t) * 1e3
-                    wait = .11 if st['stash'] or st['inv'] else .15              # between two looks the follower keeps the prices on their labels
+                    wait = .03 if self.rush else .11 if st['stash'] or st['inv'] else .15              # between two looks the follower keeps the prices on their labels
                 self._save()
                 errs = 0
             except Exception:
@@ -120,10 +122,14 @@ class Worker(threading.Thread):
                 if errs < 4: self.log(traceback.format_exc())
                 if not seen: hwnd = None; wait = 1; self.cam.failed()          # the camera; anything else is no reason to give up the fast one
             self.nudge.wait(wait * self.cfg['slow']); self.nudge.clear()
-        self.follow.stop.set(); self.follow.go.set(); self.follow.join(1); self.store.save(); self.cam.close()
+        self.follow.stop.set(); self.follow.go.set(); self.follow.join(1); self.store.save(); self._words(); self.cam.close()
 
     def _save(self):
-        if time.time() - self.saved > 10: self.store.save(); self.saved = time.time()
+        if time.time() - self.saved > 10: self.store.save(); self._words(); self.saved = time.time()
+
+    def _words(self):
+        try: self.exchange.save()
+        except Exception as e: self.log(f'names not saved: {e!r}')
 
     def _out(self, st):
         if st is None: self.frame = self.pick = None; self.follow.clear()
@@ -151,8 +157,13 @@ class Worker(threading.Thread):
         mid = self._window(img, bool(so or io)); self.tip = self.over_item(cur); st.update(bags=bool(io), left='' if not so else '?' if self.title_ok is None else 'stash' if self.title_ok else 'other', window=mid, list=bool(so and self.title_ok) and P.tab_list(img))
         if so and self.cfg['show_stash']: st['stash'] = self._stash(img, cur)
         if io and self.cfg['show_inventory']: st['inv'] = self._inv(img, cur, W)
+        self.rush = False; swap = None if so else self._exchange(img)
+        if swap is not None:
+            self.pick = None
+            if self.cfg.get('show_offer', True): st['pick'] = dict(items=swap)
         if self.pick and self.cfg.get('show_offer', True): o = self.pick; st['pick'] = dict(items=self._priced(self._slots(img, *o[:3], self.picks, cur, self.tip, self._on(o, cur), .6)))
-        if self.cfg['show_ground'] and not (so and io) and not self.tip and not self.pick:              # the words of a tooltip are no labels
+        if swap is not None: self.follow.clear()
+        elif self.cfg['show_ground'] and not (so and io) and not self.tip and not self.pick:              # the words of a tooltip are no labels
             x0, x1, y0, y1 = 668 if so else 0, W - 665 if io else W, 40, 880; raw, t, s, view = src or (img, 0., 1., (0, (0, 0, W, H))); sure = [(q[0] / s - x0, q[1] / s - y0, q[2] / s, q[3] / s, *q[4:]) for q in self.follow.known(t)]
             combos, at = self.recipes.read(img, self.ground.index); mask = None
             if at: mask = np.ones(img.shape[:2], np.uint8); mask[max(0, at[1]):at[1] + at[3], max(0, at[0]):at[0] + at[2]] = 0; mask = mask[y0:y1, x0:x1]          # its strips are no labels
@@ -179,6 +190,15 @@ class Worker(threading.Thread):
             self.asked = now; n = P.offer(img)
             if not o or n and n[2] > o[2]: self.pick = n and (*n, P.at); self.picks = {}          # more rows than before: a tooltip had hidden them
         return True
+
+    def _exchange(self, img):
+        """Prices of one piece on the icons of the window in which a currency is chosen for the exchange. None: it is not open"""
+        x = self.exchange
+        if x is None: return None
+        r = x.read(img, self.scan.panels.at, self.ground.index); self.rush = r is not None and (x.moved or x.left > 0)          # scrolled, or not all names read yet: look again soon
+        for q in x.fresh:
+            if q not in self.logged and len(self.logged) < 3000: self.logged.add(q); self.log('exchange: ' + q)
+        x.fresh = []; b = self.prices.by_name; return r and [dict(i, value=b[i['name']]['value'], approx=b[i['name']]['kind'] != 'x', named=True) for i in r if i['name'] in b] if r is not None else None
 
     @staticmethod
     def _on(o, cur): return 0 <= cur[0] - o[0] < 12 * CELL and 0 <= cur[1] - o[1] < o[2] * CELL

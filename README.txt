@@ -20,6 +20,7 @@ EE2 Price Overlay
   - ราคาในแต่ละช่องของคลังและกระเป๋า
   - ราคาบนของรางวัลให้เลือกในหน้าบรรณาการ (Ritual) และของในร้าน NPC
   - ราคาทุกแถวในหน้าชุดรูปอักขระ ขึ้นพร้อมกันทันทีที่เปิด คิดตามจำนวนแล้ว (3x = ราคารวม 3 ชิ้น)
+  - ราคาต่อ 1 ชิ้น บนไอคอนทุกช่องในหน้าเลือกเงินตราตอนแลกค่าเงิน ชื่อที่เคยอ่านแล้วจะถูกจำไว้ในเครื่อง (data\words.npz) ครั้งต่อไปราคาจึงขึ้นทันที
   - มูลค่าคลังทั้งหมด แยกตามแท็บ กองที่แพงที่สุด และราคาที่ขึ้นลงใน 7 วัน
   - กราฟมูลค่าคลังย้อนหลัง กำไรวันนี้ และกำไรรอบนี้
   - มูลค่ากระเป๋า
@@ -121,6 +122,7 @@ Good to know
     of all tabs open, the stash card moves to the right of it. Rest the mouse on a card to see through it.
   - Items to choose from in a ritual and in the shops of NPCs get tags as well, as far as poe.ninja has a price for them.
   - The list of rune combinations shows the price of every row at once, for the whole stack (3x = the price of three).
+  - The window in which a currency is chosen for the currency exchange shows the price of one piece on every icon. Names are read once and kept in data\words.npz, so the next time the prices are there at once.
   - The × of a card closes it; the prices on the items stay. The small button or the menu brings it back.
   - The tags in the stash and on the ground use poe.ninja, so rares and waystones have none: point at them instead.
   - An unidentified unique on the ground gets a tag too: one price when only one unique has that base, else the lowest and
