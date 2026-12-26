@@ -23,6 +23,9 @@ def _rows(v, low):
     p = cv2.morphologyEx((v > low).astype(np.uint8).reshape(-1, 1), cv2.MORPH_CLOSE, np.ones((5, 1), np.uint8)).ravel()          # the frames of the runes are thin dark lines
     q = np.flatnonzero(np.diff(np.r_[0, p, 0].astype(np.int8))); out = []
     for y, z in zip(q[::2].tolist(), q[1::2].tolist()):
+        if z - y < HIGH[0]: continue
+        a, b = .8 * np.median(v[y + 6:y + 14]), .8 * np.median(v[z - 14:z - 6])          # the frame above the first row is nearly as bright as low: the paper itself says where it begins
+        y += next((i for i in range(6) if v[y + i] >= a), 0); z -= next((i for i in range(6) if v[z - 1 - i] >= b), 0)
         if HIGH[0] <= z - y <= HIGH[1]: out.append([(y, z)])
         elif TALL[0] <= z - y <= TALL[1]: m = y + 37 + int(np.argmin(v[y + 37:y + 43])); out.append([(y, m), (m + 1, z)])
     return out
@@ -50,7 +53,7 @@ def strips(img):
             E = [_paper(img, g, x0, *s) for s in row]
             if None in E or max(E) - min(E) > 6 or E[-1] < 330: continue
             x1 = E[-1]; y, z = row[0][0], row[-1][1]                          # darker right above and below
-            if np.median(g[max(0, y - 4):y - 1, x0 + 8:x1 - 12]) < low and np.median(g[z + 1:z + 4, x0 + 8:x1 - 12]) < low: out += [(x1 - 330, x1, *s) for s in row]
+            if np.median(g[max(0, y - 4):y - 1, x0 + 8:x1 - 12]) < .8 * np.median(v[y + 2:y + 10]) and np.median(g[z + 1:z + 4, x0 + 8:x1 - 12]) < .8 * np.median(v[z - 10:z - 2]): out += [(x1 - 330, x1, *s) for s in row]
     out = sorted(out, key=lambda t: t[2]); return [t for i, t in enumerate(out) if not any(abs(o[1] - t[1]) < 12 and o[2] < t[3] and t[2] < o[3] for o in out[:i])]
 
 

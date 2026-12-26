@@ -1,7 +1,11 @@
-**ติดตั้ง:** โหลด `EE2-Price-Overlay-Setup-1.11.0.exe` แล้วเปิด (ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ และไม่ต้องมี Exiled Exchange 2) ถ้ามีรุ่นเก่าอยู่ ติดตั้งทับได้เลย การตั้งค่าและข้อมูลคลังยังอยู่
+**ติดตั้ง:** โหลด `EE2-Price-Overlay-Setup-1.11.1.exe` แล้วเปิด (ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ และไม่ต้องมี Exiled Exchange 2) ถ้ามีรุ่นเก่าอยู่ ติดตั้งทับได้เลย การตั้งค่าและข้อมูลคลังยังอยู่
+
+แก้ใน 1.11.1: หน้าชุดรูปอักขระ
+- ถ้าแถวบนสุดเป็นแถวสองชั้น (รูน 6 ตัวขึ้นไป) ราคาของแถวนั้นมักไม่ขึ้น ตอนนี้ขึ้นแล้ว
+- ป้ายราคาเป็นราคารวมทั้งกองเสมอ เช่น 2x ก็คูณสองให้แล้ว
 
 ใหม่ใน 1.11: โปรแกรมอัปเดตเอง
-- **โหลดรุ่นนี้เองอีกครั้งเดียว** หลังจากนี้รุ่นใหม่จะมาเอง โปรแกรมโหลดไว้ให้ เทียบ SHA-256 แล้วติดตั้งหลังปิดเกม 1 นาที หรือตอนเปิดโปรแกรมครั้งถัดไป
+- **ถ้ายังใช้รุ่น 1.10 หรือเก่ากว่า ต้องโหลดเองอีกครั้งเดียว** หลังจากนี้รุ่นใหม่จะมาเอง โปรแกรมโหลดไว้ให้ เทียบ SHA-256 แล้วติดตั้งหลังปิดเกม 1 นาที หรือตอนเปิดโปรแกรมครั้งถัดไป
 - อยากได้ทันที คลิกขวาที่ไอคอนแล้วเลือก "อัปเดตเป็นรุ่น ..." ถ้าไม่อยากให้อัปเดตเอง ปิดได้ในเมนูเดียวกัน
 - ถ้าติดตั้งไม่สำเร็จ โปรแกรมกลับไปใช้รุ่นเดิมและเปิดให้เอง
 - แบบ Portable จะบอกว่ามีรุ่นใหม่ แต่ต้องโหลดเอง
@@ -23,7 +27,9 @@
 ไฟล์ไม่มีลายเซ็นผู้เผยแพร่ Windows อาจเตือน และเครื่องที่เปิดกฎป้องกัน ransomware ขั้นสูงของ Defender จะบล็อก (Access is denied)
 
 ---
-**New in 1.11:** the program updates by itself. Download this version one last time; after that a new one is loaded in the background, compared with its SHA-256, and put in one minute after you close the game or at the next start of the program. "Update to ..." in the menu does it at once, and the same menu switches it off. When an update fails, the old version is put back and opened again. The portable copy only tells you that there is a new version.
+**Fixed in 1.11.1:** in the list of rune combinations, the first row often had no price when it was two lines high (six runes or more). A price is always that of the whole stack: "2x" is counted twice.
+
+**New in 1.11:** the program updates by itself. From 1.10 or older, download it one last time; after that a new one is loaded in the background, compared with its SHA-256, and put in one minute after you close the game or at the next start of the program. "Update to ..." in the menu does it at once, and the same menu switches it off. When an update fails, the old version is put back and opened again. The portable copy only tells you that there is a new version.
 
 **Fixed in 1.11:** in the list of rune combinations, rows with six runes or more have the reward on a line of its own below the runes. These rows had no price. A "1x" read as "IXx" no longer costs a row its price, a name with marks above its letters is no longer cut short (which gave the price of another item), rows are remembered after a restart, and dark or bright screens work too.
 

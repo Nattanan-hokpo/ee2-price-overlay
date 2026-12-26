@@ -494,6 +494,12 @@ class RecipeTest(unittest.TestCase):
             r = recipes.Recipes(o); got, at = r.read(self.tall('1x Orb of Annulment', 74, 300, line, runes), ix); self.assertEqual([(i['n'], i['name']) for i in got], [(1, 'Orb of Annulment'), (3, 'Orb of Alchemy'), (1, 'Swift Alloy'), (2, 'Exalted Orb'), (12, 'Regal Orb')], r.fresh)
             self.assertTrue(255 < got[0]['y'] < 262 and 30 <= got[0]['h'] <= 36 and at[1] < 218, (got[0], at)); self.assertEqual(len(r.fresh), 5)
 
+    def test_first_row(self):
+        """The frame above the first row is nearly as bright as the lower ends of the strips, which get darker downwards, on a dark screen and on a bright one."""
+        im = self.scene(self.TEXT, 74, 300).astype(np.float32); x, a = 74, 218; im[a - 4:a + 78, x - 4:x + 497] = (52, 72, 80); im[a - 4:a, x - 4:x + 497] = (117, 126, 130); im[a:a + 39, x:x + 493] = (166, 183, 190); im[a + 39, x:x + 493] = (112, 127, 135); im[a + 40:a + 73, x:x + 493] = (172, 192, 199)
+        for y in (a, *range(300, 480, 47)): im[y:y + 38, x:x + 493] *= np.linspace(1, .81, 38)[:, None, None]
+        for f in (.9, .95, 1, 1.05, 1.1, 1.15, 1.2): self.assertEqual([t[2:] for t in recipes.strips(np.clip(im * f, 0, 255).astype(np.uint8))], [(218, 257), (258, 291), (300, 338), (347, 385), (394, 432), (441, 479)], f)
+
     def test_nothing(self):
         r = recipes.Recipes(None); self.assertEqual(r.read(np.full((1080, 1920, 3), 200, np.uint8), None), ([], None)); self.assertEqual(r.read(np.zeros((1080, 1920, 3), np.uint8), None), ([], None))
 
@@ -611,6 +617,13 @@ class TagTest(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         app = QApplication.instance() or QApplication([]); o = overlay.Overlay(dict(unit='auto', hide_below_ex=5)); o.rates = dict(exalted=300, chaos=25); t = overlay.Tags(o, None, {'A': (2., True, None), 'B': (2., True, .001), 'C': (.002, True, .001)}.get); t.view = ((0, 0, 1200, 700), 1.)
         self.assertGreater(t.tag('B', 1, 24).width(), 1.5 * t.tag('A', 1, 24).width()); self.assertIsNone(t.tag('C', 1, 24))
+
+    def test_times(self):
+        """The price is that of the whole stack: "2x" costs twice as much, and a stack can be worth a tag when one piece is not."""
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([]); o = overlay.Overlay(dict(unit='ex', hide_below_ex=5)); o.rates = dict(exalted=300, chaos=25); t = overlay.Tags(o, None, {'A': (.45, False), 'C': (.01, False)}.get); t.view = ((0, 0, 1200, 700), 1.); said = []
+        with mock.patch.object(o, 'pill', lambda p, x, y, h, v, *a, **k: said.append(round(v * 300)) or 40): t.tag('A', 1, 24), t.tag('A', 2, 24), t.tag('C', 3, 24); self.assertIsNone(t.tag('C', 1, 24))
+        self.assertEqual(said, [135, 270, 9])
 
     def test_tags(self):
         """Drawn beside the label, on the other side at the edge of the screen, gone with the game."""
