@@ -622,11 +622,12 @@ class TradeTest(unittest.TestCase):
 
     def test_searches_by_itself(self):
         """Not too many in five minutes, fewer in a shop; and a pause holds for all of the site."""
-        m = trade.Market(lambda: 'L', None, lambda *_: None); self.assertTrue(m.room(True))
-        for _ in range(4): m.search.sent()
-        self.assertFalse(m.room(True)); self.assertTrue(m.room())
-        for _ in range(4): m.search.sent()
-        self.assertFalse(m.room())
+        clock = [1000.]; m = trade.Market(lambda: 'L', None, lambda *_: None); can = lambda: tuple(m.room(*q) for q in ((), (True,), (False, True), (True, True))); self.assertEqual(can(), (True,) * 4)
+        with mock.patch.object(time, 'time', lambda: clock[0]):
+            for n, want in ((2, (True, True, True, False)), (1, (True, True, False, False)), (1, (True, False, False, False)), (2, (False,) * 4)):
+                for _ in range(n): m.search.sent()
+                self.assertEqual(can(), want)
+            clock[0] += 301; self.assertEqual(can(), (True, True, False, False)); m.search.sent(); self.assertEqual(can(), (True, False, False, False)); m.search.sent(); m.search.sent(); self.assertFalse(m.room()); clock[0] += 301; self.assertEqual(can(), (True,) * 4)          # nine in ten minutes
 
     def test_limit(self):
         clock = [1000.]
@@ -749,9 +750,10 @@ class PanelTest(unittest.TestCase):
         def run(sec):
             for _ in range(round(sec / .05)): clock[0] += .05; h.step(1, clock[0])
         with mock.patch.object(hover.win, 'clicked', lambda: False), mock.patch.object(hover.win, 'cursor', lambda: cur[0]), mock.patch.object(hover.win, 'rect', lambda w: (0, 0, 1920, 1080)), mock.patch.object(hover.time, 'monotonic', lambda: clock[0]):
-            run(.95); self.assertEqual(ev, []); self.assertEqual([x[0] for x in log], ['read', 'ask']); self.assertLess(log[1][-1], .5); run(.15); self.assertEqual(len(ev), 1); self.assertTrue(ev[0]['search'] and ev[0]['rest'] < .1); self.assertFalse(h.due or h.asked)
+            run(.95); self.assertEqual(ev, []); self.assertEqual([x[0] for x in log], ['read', 'ask']); self.assertLess(log[1][-1], .6); run(.15); self.assertEqual(len(ev), 1); self.assertTrue(ev[0]['search'] and ev[0]['rest'] < .1); self.assertFalse(h.due or h.asked)
             cur[0] = (1500, 300); pic[0] = np.zeros_like(pic[0]); run(.5); self.assertIsNone(ev[-1]); pic[0] = TooltipTest().scene(); cur[0] = (900, 560); run(.6); self.assertEqual(log[2:], [('ask', 1, log[-1][-1])]); cur[0] = (300, 900); pic[0] = np.zeros_like(pic[0]); run(2); self.assertEqual(log[-1], ('forget', 1)); self.assertEqual(len(ev), 2)          # gone before the time was up: no card
             pic[0] = TooltipTest().scene(); cur[0] = (900, 560); run(.6); self.assertTrue(h.due); pic[0] = np.zeros_like(pic[0]); run(.6); self.assertFalse(h.due); self.assertEqual(len(ev), 2); pic[0] = TooltipTest().scene(); run(.8); self.assertEqual(len(ev), 3)          # hidden just then: looked at again
+            cur[0] = (100, 100); run(.1); h._gone(); del log[:], ev[:]; cur[0] = (900, 560); run(.6); d = h.due; cur[0] = (911, 552); run(.1); self.assertIs(h.due, d); run(.25); self.assertEqual(ev, []); run(.15); self.assertEqual((len(ev), len(log)), (1, 1), log); ev += [0, 0]          # an unsteady hand: what was read is still good
             h._gone(); h.cfg['check_delay'] = 5; cur[0] = (100, 100); run(.1); del log[:]; cur[0] = (900, 560); t = clock[0]; run(3); self.assertEqual(log, []); run(1.6); self.assertGreater(log[0][-1] - t, 4); self.assertEqual(len(ev), 4); run(.5); self.assertEqual(len(ev), 5)          # a long waiting time: not long before its end
 
     def test_early(self):
@@ -765,7 +767,7 @@ class PanelTest(unittest.TestCase):
         c.open(d); self.assertIs(m.job, j); self.assertFalse(c.rest); self.assertTrue(c.busy); c.forget(1); self.assertIs(m.job, j)          # the same question, no second one
         c.answer(1, dict(state='less')); self.assertIn('similar', c.busy); a = dict(state='done', id='q', league='L', total=1, time=time.time(), rows=[dict(amount=1., cur='exalted', who='x', hot=False, time=time.time() - 99, ilvl=1, mods={})]); c.answer(1, dict(a, need=0)); self.assertIn('price of the market after 1', said[-1]); c.shut(); self.assertIsNone(m.job)
         c.early(dict(d, key=2)); self.assertIsNone(m.job); m.search.own.clear(); c.pin = True; c.early(dict(d, key=2)); self.assertIsNone(m.job); c.pin = False; c.early(dict(d, key=2)); c.forget(3); self.assertTrue(m.job); c.forget(2); self.assertIsNone(m.job)
-        s['need'] = 2; m.known['z'] = a; m.less[m._id(s, 'securable')] = 1, 'z'; c.early(dict(d, key=4)); self.assertIsNone(m.job); c.open(dict(d, key=4)); self.assertEqual((c.s['need'], c.ans['total'], c.busy), (1, 1, '')); c.shut()          # answered for fewer conditions before
+        c.early(dict(d, key=5, info=dict(value=1.))); self.assertIsNone(m.job); s['need'] = 2; m.known['z'] = a; m.less[m._id(s, 'securable')] = 1, 'z'; c.early(dict(d, key=4)); self.assertIsNone(m.job); c.open(dict(d, key=4)); self.assertEqual((c.s['need'], c.ans['total'], c.busy), (1, 1, '')); c.shut()          # answered for fewer conditions before
 
     def test_unidentified(self):
         """One unique with this base, or one that grants the skill in the description: then it is known. Else all of them are on the card, and a click chooses."""

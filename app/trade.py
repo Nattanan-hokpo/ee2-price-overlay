@@ -156,9 +156,11 @@ class Market(threading.Thread):
         except (OSError, TypeError, ValueError): pass
 
     def room(self, few=False, ahead=False):
-        """May a search start by itself? Only some in five minutes: the site stops an address for ten minutes that asks too often, and Exiled Exchange 2 with it.
+        """May a search start by itself? Only some in five and in ten minutes: the site stops an address for ten minutes that asks too often, and Exiled Exchange 2 with it.
+        (Seen once: 9 searches in five minutes, 11 in ten, each with its offers, were too many.)
         few: a shop or the market of the game is open, where one looks at many items that show a price anyway. ahead: for an item whose card may never be shown."""
-        now = time.time(); return sum(now - t < 300 for t in list(self.search.own)) < ((2 if few else 5) if ahead else 4 if few else 8)
+        now = time.time(); own = list(self.search.own); a, b = ((2, 4) if few else (3, 6)) if ahead else (4, 7) if few else (6, 9)
+        return sum(now - t < 300 for t in own) < a and sum(now - t < 600 for t in own) < b
 
     def ask(self, key, s, status='securable', force=False):
         i = self._id(s, status); j = self.job
@@ -185,7 +187,7 @@ class Market(threading.Thread):
             lim.heard(e.headers, e.code in (403, 429))
             if e.code in (403, 429):
                 both = max(self.search.until, self.fetch.until); self.search.until = self.fetch.until = both          # the pause is for all of the site
-                n = [sum(time.time() - t < 300 for t in q.own) for q in (self.search, self.fetch)]; self.log(f'trade site: {n[0]} searches and {n[1]} fetches in the last 5 minutes'); self.log('trade site: stop until ' + time.strftime('%X', time.localtime(lim.until)) + ' ' + ' '.join(f'{k}={v}' for k, v in e.headers.items() if k.lower().startswith(('x-rate', 'retry', 'server'))))
+                n = [sum(time.time() - t < s for t in q.own) for s in (300, 600) for q in (self.search, self.fetch)]; self.log('trade site: {} searches and {} fetches in the last 5 minutes, {} and {} in 10'.format(*n)); self.log('trade site: stop until ' + time.strftime('%X', time.localtime(lim.until)) + ' ' + ' '.join(f'{k}={v}' for k, v in e.headers.items() if k.lower().startswith(('x-rate', 'retry', 'server'))))
                 try: json.dump([self.search.until, self.fetch.until], open(self.memo, 'w'))
                 except (OSError, TypeError): pass
             try: msg = json.loads(e.read())['error']['message']

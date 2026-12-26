@@ -9,7 +9,7 @@ from panels import CELL, Panels
 H = 1080
 LOOKS = (0, .25, .6, 1.2, 2.)          # seconds after the mouse came to rest (and FIRST): the game shows the description after a moment
 FIRST = .2
-READ, ASK = 1.6, .9                    # so long before the card is due the description is read and the market asked: the waiting time is used, and the card comes with its price
+READ, ASK = 1.6, .6                    # so long before the card is due the description is read and the market asked: the waiting time is used, and the card comes with its price
 RITUAL = lambda o, W: ((o[0] - 10, o[1] - 85, 652, o[2] * CELL + 190), (W - 660, 588, 660, 268))          # its slots and buttons, and the bags
 WOBBLE = 26                            # half a slot: this far the mouse may move while it waits
 
@@ -71,7 +71,9 @@ class Hover(threading.Thread):
             self._again(cur, now); self.shown = None; self.tell('shop' if getattr(self.wk, 'title_ok', None) is False else 'click')
             return
         if self.pos is None or (off(self.pos) > WOBBLE if now - self.rest < wait or not self.seen else off(self.at) > 4): self._again(cur, now)
-        elif off(self.at) > 4: self.at, self.since, self.seen, self.due = cur, now, 0, None          # the waiting time goes on, but it may be another item by now
+        elif off(self.at) > 4:                                                 # the waiting time goes on. What was read stays: _same() finds out whether it is still there, except in a list, which shows all its descriptions
+            self.at = cur; a = self.due and self.due[0][5]
+            if not self.due or a and not (a[0] < cur[0] < a[2] and a[1] < cur[1] < a[3]): self.since, self.seen, self.due = now, 0, None
         elif self.due:
             if now >= self.rest + wait:
                 if self._same(w, self.due[0]): self._show()

@@ -55,9 +55,10 @@ class Panel(QWidget):
         self.fit(); self.eye.start()
 
     def early(self, d):
-        """From the thread of hover.Hover, before the card is shown: asks the market, unless this one is known or too much was asked lately."""
+        """From the thread of hover.Hover, before the card is shown: asks the market, unless this one is known or too much was asked lately.
+        Not when poe.ninja has a price, which is there at once: the few searches are kept for the others, and for cards that are really shown."""
         s, st = d['search'], self.cfg['trade_status']
-        if self.pin or not s or not s['auto'] or not self.cfg['check_auto'] or self.market.doing(d['key']): return
+        if self.pin or not s or d['info'] or not s['auto'] or not self.cfg['check_auto'] or self.market.doing(d['key']): return
         s['relax'] = not s.get('touched')
         if not self.market.look(s, st) and self.market.room(d.get('shop'), True): self.market.ask(d['key'], s, st)
 
@@ -101,7 +102,9 @@ class Panel(QWidget):
             r, s = self.view; d = self.last; W = r[2] / s; self.foot = None; self.at = spot(d['tip'], d['cur'], (WIDE, self.high), W, r[3] / s, (*d['keep'], (W / 2 + PRICE_WINDOW[0], *PRICE_WINDOW[1:]))); self.fit()
 
     def shut(self):
-        self.eye.stop(); self.later.stop(); self.pin = self.away = False; k, self.key, self.began = self.key, None, None; self.market.cancel(k); self.hide()
+        self.eye.stop(); self.later.stop(); self.pin = self.away = False; k, self.key = self.key, None; self.market.cancel(k); self.hide()
+        if self.began is not None and self.s: self.note(f'card after {self.came - self.began:.1f} s, closed after {time.monotonic() - self.began:.1f} s without a price of the market: {self.busy or "resting"}')
+        self.began = None
 
     def far(self):
         x, y = win.cursor(); g = self.geometry(); return max(g.left() - x, x - g.right(), g.top() - y, y - g.bottom(), 0)
