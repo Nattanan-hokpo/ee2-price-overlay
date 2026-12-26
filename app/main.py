@@ -20,7 +20,7 @@ NAME = 'EE2 Price Overlay'
 CFG = os.path.join(ROOT, 'config.json')
 DEFAULTS = dict(league='auto', language='auto', ee2_dir='auto', unit='div', show_ground=True, show_stash=True, show_inventory=True, show_offer=True, show_session=True,
                 show_graph=True, card_stash=True, card_inv=True, hide_below_ex=0, refresh_minutes=15, slow=1.0, hotkey='Ctrl+Shift+E', check_updates=True,
-                show_check=True, check_auto=True, check_delay=3, trade_status='securable')
+                show_check=True, check_auto=True, check_delay=1, trade_status='securable', settings=2)
 LIMITS = dict(refresh_minutes=(5, 1440), check_delay=(0, 30), slow=(.5, 10), hide_below_ex=(0, 1e9))
 
 
@@ -35,10 +35,12 @@ def log(msg):
 def load_cfg():
     c = dict(DEFAULTS)
     try:
-        d = json.load(open(CFG, encoding='utf-8-sig'))
+        d = json.load(open(CFG, encoding='utf-8-sig')); old = d.get('settings', 1) != DEFAULTS['settings']
         for k, v in d.items():
             if k in c and (type(v) is type(c[k]) or isinstance(c[k], (int, float)) and not isinstance(c[k], bool) and isinstance(v, (int, float)) and not isinstance(v, bool)): c[k] = v
             elif k in c: log(f'config.json: {k} is not usable, using the default')
+        if old:                                                               # up to 1.7 the card came after three seconds, and only then began to read and to ask
+            c['settings'] = DEFAULTS['settings']; c['check_delay'] = DEFAULTS['check_delay'] if c['check_delay'] == 3 else c['check_delay']; save_cfg(c)
     except FileNotFoundError: save_cfg(c)
     except (OSError, ValueError, AttributeError) as e: log('config.json is not valid, using defaults: ' + str(e))
     for k, (lo, hi) in LIMITS.items(): c[k] = max(lo, min(hi, c[k]))
@@ -213,7 +215,7 @@ def main():
     tray = QSystemTrayIcon(QIcon(os.path.join(APP, 'overlay.ico'))); menu = Menu(); found = ['']
     ov.probe, ov.nudge = wk.over_item, wk.nudge.set
     market = Market(lambda: wk.prices.league, bus.trade.emit, log, os.path.join(DATA, 'trade_wait.json')); card = Panel(ov, market, lambda: wk.prices, run); eye = Hover(wk, bus.hover.emit, run, log)
-    bus.hover.connect(lambda d: card.open(d) if isinstance(d, dict) else card.clicked(d == 'shop') if d else card.leave()); bus.trade.connect(card.answer); eye.inside = lambda: card.isVisible() and card.near == 0; card.held = eye.holds; ov.hold = card.isVisible
+    bus.hover.connect(lambda d: card.open(d) if isinstance(d, dict) else card.clicked(d == 'shop') if d else card.leave()); bus.trade.connect(card.answer); eye.inside = lambda: card.isVisible() and card.near == 0; eye.early, eye.forget, card.note = card.early, card.forget, log; card.held = eye.holds; ov.hold = card.isVisible
     guard = Guard(wk.visible, lambda: draw(None) if ov.st or tags.view else None, [ov, tags, card, *ov.keys.values()], log); bus.state.connect(lambda s: draw(guard.passes(s))); guard.start()
 
     def toggle(): wk.enabled = not wk.enabled; act_on.setChecked(wk.enabled); wk.nudge.set()
@@ -240,7 +242,7 @@ def main():
     ov.save = closed
     cm = choice(T('check'), 'trade_status', (('securable', T('securable')), ('available', T('available')), ('any', T('offline')))); cm.insertSeparator(cm.actions()[0])
     a = QAction(T('check_auto'), cm, checkable=True, checked=cfg['check_auto']); a.triggered.connect(lambda c: setv('check_auto', c)); cm.insertAction(cm.actions()[0], a)
-    choice(T('check_delay'), 'check_delay', [(0, T('at_once'))] + [(n, T('sec', n)) for n in (1, 2, 3, 4, 5)])
+    choice(T('check_delay'), 'check_delay', [(0, T('at_once'))] + [(n, T('sec', n)) for n in (.5, 1, 2, 3, 4, 5)])
     choice(T('unit'), 'unit', (('div', T('unit_div')), ('chaos', 'Chaos Orb'), ('ex', 'Exalted Orb'), ('auto', T('unit_auto'))))
     choice(T('hide_below'), 'hide_below_ex', ((0, T('hide_none')), (1, '1 ex'), (5, '5 ex'), (20, '20 ex'), (100, '100 ex')))
     choice(T('speed'), 'slow', ((1.0, T('normal')), (2.0, T('slow'))))

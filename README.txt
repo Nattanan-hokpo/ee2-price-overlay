@@ -15,7 +15,7 @@ EE2 Price Overlay
   คลิกขวาที่ไอคอน       ตั้งค่าทุกอย่าง เมนูเปิดค้างไว้ให้เลือกหลายอย่างได้ คลิกที่อื่นเพื่อปิด
 
 แสดงอะไรบ้าง
-  - ชี้เมาส์ค้างบนไอเทม 3 วินาที การ์ดเช็กราคาขึ้นเอง ไม่ต้องกดปุ่ม (ดูหัวข้อถัดไป)
+  - ชี้เมาส์ค้างบนไอเทม 1 วินาที การ์ดเช็กราคาขึ้นเอง ไม่ต้องกดปุ่ม (ดูหัวข้อถัดไป)
   - ราคาข้างป้ายของที่ตกบนพื้น
   - ราคาในแต่ละช่องของคลังและกระเป๋า
   - ราคาบนของรางวัลให้เลือกในหน้าบรรณาการ (Ritual) และของในร้าน NPC
@@ -30,7 +30,7 @@ EE2 Price Overlay
   - ส่งออกรายการของทั้งหมดเป็นไฟล์ CSV เปิดใน Excel ได้
 
 เช็กราคาตอนชี้ไอเทม
-  ชี้อุปกรณ์ชิ้นไหนก็ได้ (unique, rare, magic หรือของขาว) ค้างไว้ 3 วินาที (เปลี่ยนได้ในเมนู ตั้งแต่ขึ้นทันทีถึง 5 วินาที) แล้วโปรแกรมจะอ่านค่าบนไอเทม และค้นของที่ใกล้เคียงในเว็บเทรดทางการให้
+  ชี้อุปกรณ์ชิ้นไหนก็ได้ (unique, rare, magic หรือของขาว) ค้างไว้ 1 วินาที (เปลี่ยนได้ในเมนู ตั้งแต่ขึ้นทันทีถึง 5 วินาที) โปรแกรมจะอ่านและถามตลาดให้ตั้งแต่ระหว่างที่รอ โดยอ่านค่าบนไอเทม และค้นของที่ใกล้เคียงในเว็บเทรดทางการให้
   ของที่มีราคากลางอย่าง currency จะขึ้นราคาจาก poe.ninja ทั้งต่อชิ้นและทั้งกอง
   - คลิกที่บรรทัด = เปิดหรือปิดเงื่อนไขนั้น
   - ปุ่ม - + หรือล้อเมาส์ = ปรับค่าที่ต้องการ คลิกที่ตัวเลข = เท่าของชิ้นนี้พอดี หรือค่าใดก็ได้
@@ -90,7 +90,7 @@ Start
   Right-click the icon       all settings (the menu stays open while you change them), and Quit
 
 Price check
-  Rest the mouse on an item for 3 seconds (0 to 5 in the menu): a card with its price appears, no key needed. For gear of any rarity the program
+  Rest the mouse on an item for a second (0 to 5 in the menu): a card with its price appears, no key needed. The item is read and the market asked while the mouse still waits. For gear of any rarity the program
   reads the stats from the picture and searches the official trade site for similar ones. Currency and the like show the
   poe.ninja price, each and for the whole stack.
   - Click a line to switch that condition on or off.

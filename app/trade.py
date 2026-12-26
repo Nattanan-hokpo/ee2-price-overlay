@@ -150,23 +150,30 @@ class Market(threading.Thread):
     def __init__(self, league, tell, log=print, memo=None):
         """league: () -> name. tell(key, answer): called for every step. answer: dict(state='wait' | 'busy' | 'done' | 'error', ...)
         memo: file that keeps a ban over a restart."""
-        super().__init__(daemon=True); self.league, self.tell, self.log = league, tell, log; self.job, self.go, self.stop = None, threading.Event(), threading.Event(); self.known = {}
+        super().__init__(daemon=True); self.league, self.tell, self.log = league, tell, log; self.job, self.go, self.stop = None, threading.Event(), threading.Event(); self.known, self.part, self.less = {}, {}, {}          # part: found, but the offers were not fetched yet. less: question -> (need, question) that was answered in its place
         self.search, self.fetch = Limit([(5, 10, 60), (15, 60, 300), (30, 300, 1800), (600, 21600, 3600)], .34, ((1, 1.5), (2, 6), (8, 60))), Limit([(12, 4, 10), (16, 12, 300), (50, 300, 300), (1000, 21600, 1800)], .2); self.memo = memo
         try: self.search.until, self.fetch.until = (float(x) for x in json.load(open(memo)))
         except (OSError, TypeError, ValueError): pass
 
-    def room(self, few=False):
+    def room(self, few=False, ahead=False):
         """May a search start by itself? Only some in five minutes: the site stops an address for ten minutes that asks too often, and Exiled Exchange 2 with it.
-        few: a shop or the market of the game is open, where one looks at many items that show a price anyway."""
-        now = time.time(); return sum(now - t < 300 for t in list(self.search.own)) < (4 if few else 8)
+        few: a shop or the market of the game is open, where one looks at many items that show a price anyway. ahead: for an item whose card may never be shown."""
+        now = time.time(); return sum(now - t < 300 for t in list(self.search.own)) < ((2 if few else 5) if ahead else 4 if few else 8)
 
-    def ask(self, key, s, status='securable', force=False): self.job = (key, copy.deepcopy(s), status, force); self.go.set()
+    def ask(self, key, s, status='securable', force=False):
+        i = self._id(s, status); j = self.job
+        if j and not force and j[0] == key and j[4:] == (i,): return             # on its way already
+        self.job = (key, copy.deepcopy(s), status, force, i); self.go.set()
 
-    def cancel(self): self.job = None
+    def doing(self, key): j = self.job; return bool(j) and j[0] == key
+
+    def cancel(self, key):
+        if self.doing(key): self.job = None
 
     def look(self, s, status='securable'):
-        """An answer that is still fresh, or None."""
-        a = self.known.get(self._id(s, status)); return a if a and time.time() - a['time'] < 900 else None
+        """An answer that is still fresh, or None. It has a need when it is one for fewer conditions."""
+        i = self._id(s, status); a = self.known.get(i); n, j = self.less.get(i, (0, None)) if s.get('relax') else (0, None); a = dict(self.known[j], need=n) if j in self.known else a
+        return a if a and time.time() - a['time'] < 900 else None
 
     def _id(self, s, status): return self.league() + json.dumps(query(s, status), sort_keys=True)
 
@@ -197,27 +204,34 @@ class Market(threading.Thread):
         while not self.stop.is_set():
             self.go.wait(1); self.go.clear(); job = self.job
             if not job: continue
+            bad = None
             try: self._do(job)
             except urllib.error.HTTPError as e:
-                self.log(f'trade site: {e.code} {getattr(e, "why", "")}'); self.tell(job[0], dict(state='limit' if e.code in (403, 429) else 'error', text=f'{e.code} {getattr(e, "why", "")}'.strip(), left=max(self.search.wait(), self.fetch.wait())))
-            except Exception as e: self.log('trade site: ' + repr(e)); self.tell(job[0], dict(state='error', text=''))
+                self.log(f'trade site: {e.code} {getattr(e, "why", "")}'); bad = dict(state='limit' if e.code in (403, 429) else 'error', text=f'{e.code} {getattr(e, "why", "")}'.strip(), left=max(self.search.wait(), self.fetch.wait()))
+            except Exception as e: self.log('trade site: ' + repr(e)); bad = dict(state='error', text='')
             if self.job is job: self.job = None
             else: self.go.set()
+            if bad: self.tell(job[0], bad)                                     # after the job is off: a card that opens now asks again
 
     def _do(self, job):
-        key, s, status, force = job; first = s['need']
+        key, s, status, force = job[:4]; first = s['need']; whole = None
         for turn in range(2):
-            i = self._id(s, status); a = self.known.get(i)
+            i = self._id(s, status); a = self.known.get(i); whole = whole or i
             if not a or force or time.time() - a['time'] > 900:
-                if not self._patient(self.search, job): return
-                self.tell(key, dict(state='busy')); lg = self.league(); r = self._call(self.search, 'search/poe2/' + urllib.parse.quote(lg), query(s, status)); a = dict(state='done', id=r['id'], total=r.get('total') or 0, rows=[], time=time.time(), league=lg)
-                if r['result']:
+                a, ids = self.part.get(i, (None, ())) if not force else (None, ())
+                if not a or time.time() - a['time'] > 120:
+                    if not self._patient(self.search, job): return
+                    self.tell(key, dict(state='busy')); lg = self.league(); r = self._call(self.search, 'search/poe2/' + urllib.parse.quote(lg), query(s, status)); a = dict(state='done', id=r['id'], total=r.get('total') or 0, rows=[], time=time.time(), league=lg); ids = r['result'][:10]
+                    if len(self.part) > 50: self.part.clear()
+                    self.part[i] = a, ids                                      # not lost when the mouse goes on now and comes back later
+                if ids:
                     if not self._patient(self.fetch, job): return
-                    a['rows'] = [x for x in map(listing, self._call(self.fetch, 'fetch/' + ','.join(r['result'][:10]) + '?query=' + r['id'])['result']) if x]
-                if len(self.known) > 300: self.known.clear()
-                self.known[i] = a
-            if a['total'] > (2 if s.get('own') else 0) or not s.get('relax') or s['need'] <= 0: break
-            n = min(s['need'], able(s)); s['need'] = max(0, n - max(1, n // 2))                    # hardly anything like it: ask once more, for less
+                    a['rows'] = [x for x in map(listing, self._call(self.fetch, 'fetch/' + ','.join(ids) + '?query=' + a['id'])['result']) if x]
+                if len(self.known) > 300: self.known.clear(); self.less.clear()
+                self.known[i] = a; self.part.pop(i, None)
+            if turn: self.less[whole] = s['need'], i
+            if turn or a['total'] > (2 if s.get('own') else 0) or not s.get('relax') or s['need'] <= 0: break
+            n = min(s['need'], able(s)); s['need'] = max(0, n - max(1, n // 2)); self.tell(key, dict(state='less'))          # hardly anything like it: ask once more, for less
         self.tell(key, dict(a, need=s['need'], first=first))
 
 

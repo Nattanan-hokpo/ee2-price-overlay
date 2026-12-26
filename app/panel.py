@@ -33,7 +33,7 @@ class Panel(QWidget):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating); self.setMouseTracking(True); self.setWindowTitle('EE2 Price Overlay - item')
         self.look, self.market, self.prices, self.cfg = look, market, prices, cfg; self.key = self.it = self.s = self.ans = self.info = None; self.pin = False; self.hits, self.ops, self.under = [], [], None; self.busy = ''
-        self.scale, self.gone, self.near = 1., 0., 1e9; self.foot = None; self.later = QTimer(self); self.later.setSingleShot(True); self.later.timeout.connect(self.ask)
+        self.scale, self.gone, self.near = 1., 0., 1e9; self.began, self.came, self.note = None, 0., lambda t: None; self.foot = None; self.later = QTimer(self); self.later.setSingleShot(True); self.later.timeout.connect(self.ask)
         self.eye = QTimer(self); self.eye.setInterval(50); self.eye.timeout.connect(self.watch); self.raised = None; self.away = self.rest = False; self.held = lambda: True; self.front = (0, True, False)
 
     # ---- what is shown -----------------------------------------------------------------------------------------
@@ -43,15 +43,37 @@ class Panel(QWidget):
         new = d['key'] != self.key or not self.isVisible(); self.it, self.info, self.count = d['item'], d['info'], d['count']; self.gone = 0.
         if new: self.key, self.s, self.ans, self.busy, self.pin = d['key'], None, None, '', False; self.later.stop()
         if d['search'] is not None and self.s is None:
-            self.s = d['search']; self.ans = self.market.look(self.s, self.cfg['trade_status']); self.rest = False
-            if self.ans is None and self.cfg['check_auto'] and self.s['auto']:
-                self.s['relax'] = not self.s.get('touched'); self.rest = not self.market.room(d.get('shop'))
+            self.s = d['search']; self.s['relax'] = not self.s.get('touched'); self.rest = False
+            if not self.take() and self.cfg['check_auto'] and self.s['auto']:
+                self.rest = not self.market.doing(d['key']) and not self.market.room(d.get('shop'))
                 if not self.rest: self.ask()
+        if new and d.get('rest') is not None: self.began, self.came = d['rest'], time.monotonic(); self._timed()
         self.compose(); self.last = d
         if new or d['view'] != self.view:
             self.view = d['view']; r, s = self.view; self.scale = s; room = (WIDE, self.high + (0 if not d['expect'] or self.ans else 70 if self.s else 220)); x, y = spot(d['tip'], d['cur'], room, r[2] / s, r[3] / s, d['keep']); self.at = (x, y)
             self.foot = d['foot'] if d.get('foot') and y + room[1] <= d['foot'] + 6 else None          # stands on the description: grow upwards
         self.fit(); self.eye.start()
+
+    def early(self, d):
+        """From the thread of hover.Hover, before the card is shown: asks the market, unless this one is known or too much was asked lately."""
+        s, st = d['search'], self.cfg['trade_status']
+        if self.pin or not s or not s['auto'] or not self.cfg['check_auto'] or self.market.doing(d['key']): return
+        s['relax'] = not s.get('touched')
+        if not self.market.look(s, st) and self.market.room(d.get('shop'), True): self.market.ask(d['key'], s, st)
+
+    def forget(self, key):
+        """The mouse went on before the card was shown."""
+        if key != self.key: self.market.cancel(key)
+
+    def take(self):
+        """The answer that is known already. -> is there one?"""
+        self.ans = a = self.market.look(self.s, self.cfg['trade_status'])
+        if a: self.busy = ''; self.s['need'] = a.get('need', self.s['need'])
+        return bool(a)
+
+    def _timed(self):
+        """How long the player waited, for the log."""
+        if self.began is not None and self.ans: self.note(f'card after {self.came - self.began:.1f} s, price of the market after {time.monotonic() - self.began:.1f} s'); self.began = None
 
     def fit(self):
         r, s = self.view; y = self.foot - self.high if self.foot else min(self.at[1], r[3] / s - self.high - 6); self.setGeometry(round(r[0] + self.at[0] * s), round(r[1] + max(4, y) * s), round(WIDE * s), round(self.high * s))
@@ -79,7 +101,7 @@ class Panel(QWidget):
             r, s = self.view; d = self.last; W = r[2] / s; self.foot = None; self.at = spot(d['tip'], d['cur'], (WIDE, self.high), W, r[3] / s, (*d['keep'], (W / 2 + PRICE_WINDOW[0], *PRICE_WINDOW[1:]))); self.fit()
 
     def shut(self):
-        self.eye.stop(); self.later.stop(); self.pin = self.away = False; self.key = None; self.market.cancel(); self.hide()
+        self.eye.stop(); self.later.stop(); self.pin = self.away = False; k, self.key, self.began = self.key, None, None; self.market.cancel(k); self.hide()
 
     def far(self):
         x, y = win.cursor(); g = self.geometry(); return max(g.left() - x, x - g.right(), g.top() - y, y - g.bottom(), 0)
@@ -106,9 +128,9 @@ class Panel(QWidget):
     def answer(self, key, a):
         if key != self.key or not self.s: return
         if a['state'] == 'done':
-            self.busy = ''; self.ans = a
+            self.busy = ''; self.ans = a; self._timed()
             if a['need'] != self.s['need']: self.s['need'] = a['need']
-        else: self.busy = T('trade_wait', T('sec', round(a['left']) or 1) if a['left'] < 90 else span(a['left'] + 59)) if a['state'] in ('wait', 'limit') else T('trade_busy') if a['state'] == 'busy' else T('trade_error', a.get('text', ''))
+        else: self.busy = T('trade_wait', T('sec', round(a['left']) or 1) if a['left'] < 90 else span(a['left'] + 59)) if a['state'] in ('wait', 'limit') else T('trade_busy') if a['state'] == 'busy' else T('trade_less') if a['state'] == 'less' else T('trade_error', a.get('text', ''))
         self.redo()
 
     def redo(self): self.compose(); self.fit() if self.isVisible() else None
@@ -336,12 +358,12 @@ class Panel(QWidget):
         elif k == 'own':                                                     # the number itself: exactly this roll, any value, back to the start
             r = s['rows'][act[1]]; m = 'max' if r['better'] < 0 else 'min'; r[m] = None if r[m] == r['value'] else r['value']; r['changed'] = True; r['on'] = True; self.change()
         elif k == 'pick':
-            q = s['make'](None if s['choice'] == act[1] else act[1]); self.s, self.it, self.info = q, q['item'], q['info']; self.busy = ''; q['relax'] = True; self.ans = self.market.look(q, self.cfg['trade_status']); self.redo() if self.ans else self.ask()
+            q = s['make'](None if s['choice'] == act[1] else act[1]); self.s, self.it, self.info = q, q['item'], q['info']; self.busy = ''; q['relax'] = True; self.redo() if self.take() else self.ask()
         elif k == 'all': s['all'] = not s.get('all'); self.redo()
         elif k == 'flag': s['flags'][act[1]]['on'] ^= True; self.change()
         elif k == 'need': s['need'] = max(0, min(trade.able(s), min(s['need'], trade.able(s)) + act[1])); self.change()
         elif k == 'again': s['relax'] = False; self.ask(True)
-        elif k == 'reset': self.s = s['fresh'](); self.ans = None; self.s['relax'] = True; self.ans = self.market.look(self.s, self.cfg['trade_status']); self.redo() if self.ans else self.ask()
+        elif k == 'reset': self.s = s['fresh'](); self.ans = None; self.s['relax'] = True; self.redo() if self.take() else self.ask()
         elif k == 'site': webbrowser.open(trade.page(self.ans))
 
     def paintEvent(self, _):

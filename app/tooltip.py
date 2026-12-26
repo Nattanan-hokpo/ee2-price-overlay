@@ -226,8 +226,9 @@ class Reader:
         return it
 
     def lines(self, pics):
-        """The text of each line. Numbers decide the price, so each is read again on its own, stretched: two narrow digits side by side (11) are easily taken for one."""
-        return [re.sub(RANGE, '', s) for s in self.recheck(pics, [x[0] for x in self.ocr.read(pics)], self.ocr.where)]
+        """The text of each line. Numbers decide the price, so each is read again on its own, stretched: two narrow digits side by side (11) are easily taken for one.
+        Two lines at a time: of more, all would be as wide as the longest one, which takes more than twice as long."""
+        return [re.sub(RANGE, '', s) for s in self.recheck(pics, [x[0] for x in self.ocr.read(pics, 2)], self.ocr.where)]
 
     def recheck(self, pics, txt, at):
         todo = []

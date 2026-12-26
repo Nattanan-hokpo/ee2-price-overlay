@@ -132,6 +132,11 @@ class MainTest(unittest.TestCase):
         pathlib.Path(main.CFG).write_text(json.dumps(dict(unit='ex', refresh_minutes=0, show_stash='no', slow=2, junk=1))); c = main.load_cfg()
         self.assertEqual((c['unit'], c['refresh_minutes'], c['show_stash'], c['slow'], 'junk' in c), ('ex', 5, True, 2, False)); os.remove(main.CFG)
 
+    def test_old_waiting_time(self):
+        """The three seconds of older versions become one, once; what the player chose stays."""
+        put = lambda **k: pathlib.Path(main.CFG).write_text(json.dumps(k)); put(check_delay=3); self.assertEqual(main.load_cfg()['check_delay'], 1); c = json.loads(pathlib.Path(main.CFG).read_text()); self.assertEqual((c['check_delay'], c['settings']), (1, 2))
+        put(check_delay=5); self.assertEqual(main.load_cfg()['check_delay'], 5); put(check_delay=3, settings=2); self.assertEqual(main.load_cfg()['check_delay'], 3); put(check_delay=.5, settings=2); self.assertEqual(main.load_cfg()['check_delay'], .5); os.remove(main.CFG)
+
     def test_versions(self):
         for a, b, r in (('v1.0.1', '1.0.0', True), ('v1.0.0', '1.0.0', False), ('v1.10', '1.9.3', True), ('', '1.0', False), ('v0.9', '1.0', False)): self.assertEqual(main.newer(a, b), r, (a, b))
 
@@ -649,6 +654,21 @@ class TradeTest(unittest.TestCase):
         with mock.patch.object(time, 'time', lambda: clock[0]):
             l = trade.Limit([(30, 300, 1800)], .2, ((1, 1.5), (2, 6))); l.sent(); self.assertAlmostEqual(l.wait(), 1.5); clock[0] += 2; self.assertEqual(l.wait(), 0); l.sent(); self.assertAlmostEqual(l.wait(), 4)
 
+    def test_half_an_answer(self):
+        """A search whose offers were not fetched any more is not made again; a failed one leaves nothing behind that a card could wait for."""
+        told, asked = [], []; m = trade.Market(lambda: 'L', lambda k, a: told.append((k, a['state'], m.job)), lambda *_: None); s = trade.plan(self.item('rare', name='Doom Grip'), self.i); fail = [True]
+
+        def call(lim, path, body=None):
+            asked.append(path.split('/')[0])
+            if body: return dict(id='q', total=9, result=['a'])
+            if fail[0]: raise OSError('x')
+            return dict(result=[])
+        m._call = call; m.log = lambda *_: None; m.ask(1, s); m.ask(1, s); j = m.job; m.ask(1, s); self.assertIs(m.job, j); th = threading.Thread(target=m.run, daemon=True); th.start(); t = time.time()
+        while m.job and time.time() - t < 5: time.sleep(.01)
+        time.sleep(.05); self.assertEqual(told[-1], (1, 'error', None)); fail[0] = False; m.ask(2, s); t = time.time()
+        while m.job and time.time() - t < 5: time.sleep(.01)
+        m.stop.set(); m.go.set(); th.join(3); self.assertEqual(asked, ['search', 'fetch', 'fetch']); self.assertEqual(told[-1][:2], (2, 'done')); self.assertTrue(m.look(s)); self.assertTrue(m.room(ahead=True)); self.assertTrue(m.room(True, True)); m.search.sent(); m.search.sent(); self.assertFalse(m.room(True, True)); self.assertTrue(m.room(True))
+
     def test_market(self):
         """Asks for less when hardly anything is found, remembers the answer, and a newer question replaces an older one."""
         told, asked = [], []; m = trade.Market(lambda: 'L', lambda k, a: told.append((k, a)), lambda *_: None); s = self.jewel(); s['relax'] = True; first = s['need']
@@ -659,6 +679,7 @@ class TradeTest(unittest.TestCase):
             return dict(result=[dict(listing=dict(price=dict(amount=a, currency=c), indexed='2026-12-22T18:46:20Z', account=dict(name=w), in_demand=True), item=dict(ilvl=60, explicitMods=[])) for a, c, w in ((1, 'exalted', 'x'), (3, 'exalted', 'y'))])
         m._call = call; m.job = (1, s, 'securable', False); m._do(m.job); self.assertEqual(told[-1][1]['state'], 'done'); self.assertLess(told[-1][1]['need'], first); self.assertEqual(len(asked), 3); self.assertEqual(len(told[-1][1]['rows']), 2)
         self.assertAlmostEqual(trade.worth(told[-1][1]['rows'], {'Exalted Orb': .01}.get)[0], .02); s['need'] = told[-1][1]['need']; self.assertIsNotNone(m.look(s)); m._do((2, s, 'securable', False)); self.assertEqual(len(asked), 3)
+        s['need'] = first; m._do((2, s, 'securable', False)); self.assertEqual(len(asked), 3); s['need'] = first; self.assertEqual(m.look(s)['need'], told[-1][1]['need']); s['relax'] = False; self.assertEqual(m.look(s)['total'], 0); s['relax'] = True; self.assertIn('less', [a['state'] for _, a in told])          # and which question was answered in its place
         m.search.until = time.time() + 5; old = (3, dict(s, need=1), 'securable', False); m.job = (4,); m._do(old); self.assertEqual(told[-1][1]['state'], 'wait'); self.assertEqual(len(asked), 3)
 
 
@@ -678,8 +699,9 @@ class PanelTest(unittest.TestCase):
         class M:
             def look(self, *a): return None
             def ask(self, k, s, *a): asked.append(json.dumps(trade.query(s)))
-            def cancel(self): pass
-            def room(self, few=False): return not few
+            def cancel(self, key): pass
+            def doing(self, key): return False
+            def room(self, few=False, ahead=False): return not few
         for lang in ('th', 'en'):
             text.use(lang); it = T.item(); s = trade.plan(it, T.i, dict(mods={stats.plain('#% to Fire Resistance'): [20, 40]})); s['fresh'] = lambda: s; c = panel.Panel(o, M(), lambda: P, dict(check_auto=True, trade_status='securable')); n = len(asked)
             c.open(dict(key=1, item=it, search=s, info=dict(value=.5, chg=-20.), count=1, tip=(1163, 226, 757, 470), cur=(1717, 749), view=((0, 0, 1920, 1080), 1.), keep=(), expect=True)); self.assertTrue(c.isVisible()); self.assertEqual(len(asked), n + 1)
@@ -714,6 +736,37 @@ class PanelTest(unittest.TestCase):
             pic[0] = np.zeros_like(pic[0]); run(.5); pic[0] = TooltipTest().scene(); cur[0] = (1800, 1000); run(4); self.assertEqual(len(ev), 7)                                       # a header far away from the mouse is no description of an item under it
             pic[0] = TooltipTest().scene(600, 1610, 309); cur[0] = (600, 420); run(4); self.assertEqual(len(ev), 8); e = ev[-1]; self.assertTrue(e['search'] and abs(e['foot'] - 594) < 9 and e['cur'][0] > 1880 and e['keep'] == (), e['tip'])          # at the right edge: of an item on the ground
 
+    def test_ahead(self):
+        """While the mouse waits the description is read and the market asked; the card comes after the waiting time, for what is there then."""
+        clock, cur, pic, ev, log = [0.], [(900, 560)], [TooltipTest().scene()], [], []; it = TradeTest().item(); T = TradeTest(); T.item()
+        class Cam:
+            def grab(self, w, r, box=None, *a): x0, y0, x1, y1 = box or (0, 0, 1920, 1080); return pic[0][y0:y1, x0:x1], 0.
+        class R:
+            def title(self, img, t): log.append(('read', round(clock[0], 2))); return dict(it, mods=[])
+            def body(self, img, t, i): i.update(it); return i
+        class W: cam = Cam(); names = {}; enabled = True; title_ok = None; prices = type('P', (), dict(exact={}, by_name={}, maybe=lambda *a: []))
+        h = hover.Hover(W, ev.append, dict(language='en', ee2_dir='', check_delay=1), lambda *_: None); h.reader, h.stats, h.table = R(), T.i, dict(uniques={}); h.early = lambda e: log.append(('ask', e['key'], round(clock[0], 2))); h.forget = lambda k: log.append(('forget', k))
+        def run(sec):
+            for _ in range(round(sec / .05)): clock[0] += .05; h.step(1, clock[0])
+        with mock.patch.object(hover.win, 'clicked', lambda: False), mock.patch.object(hover.win, 'cursor', lambda: cur[0]), mock.patch.object(hover.win, 'rect', lambda w: (0, 0, 1920, 1080)), mock.patch.object(hover.time, 'monotonic', lambda: clock[0]):
+            run(.95); self.assertEqual(ev, []); self.assertEqual([x[0] for x in log], ['read', 'ask']); self.assertLess(log[1][-1], .5); run(.15); self.assertEqual(len(ev), 1); self.assertTrue(ev[0]['search'] and ev[0]['rest'] < .1); self.assertFalse(h.due or h.asked)
+            cur[0] = (1500, 300); pic[0] = np.zeros_like(pic[0]); run(.5); self.assertIsNone(ev[-1]); pic[0] = TooltipTest().scene(); cur[0] = (900, 560); run(.6); self.assertEqual(log[2:], [('ask', 1, log[-1][-1])]); cur[0] = (300, 900); pic[0] = np.zeros_like(pic[0]); run(2); self.assertEqual(log[-1], ('forget', 1)); self.assertEqual(len(ev), 2)          # gone before the time was up: no card
+            pic[0] = TooltipTest().scene(); cur[0] = (900, 560); run(.6); self.assertTrue(h.due); pic[0] = np.zeros_like(pic[0]); run(.6); self.assertFalse(h.due); self.assertEqual(len(ev), 2); pic[0] = TooltipTest().scene(); run(.8); self.assertEqual(len(ev), 3)          # hidden just then: looked at again
+            h._gone(); h.cfg['check_delay'] = 5; cur[0] = (100, 100); run(.1); del log[:]; cur[0] = (900, 560); t = clock[0]; run(3); self.assertEqual(log, []); run(1.6); self.assertGreater(log[0][-1] - t, 4); self.assertEqual(len(ev), 4); run(.5); self.assertEqual(len(ev), 5)          # a long waiting time: not long before its end
+
+    def test_early(self):
+        """The search that was started ahead belongs to the card that comes; a search is not started ahead for a pinned card, nor when many were made."""
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([]); text.use('en'); T = TradeTest(); it = T.item('rare', name='Doom Grip'); s = trade.plan(it, T.i); s['fresh'] = lambda: s; said = []
+        class P: rates = dict(exalted=300., chaos=25.); by_name = {}
+        m = trade.Market(lambda: 'L', lambda *a: said.append(a), lambda *_: None); c = panel.Panel(overlay.Overlay(dict(unit='div', hide_below_ex=0)), m, lambda: P, dict(check_auto=True, trade_status='securable')); c.note = said.append
+        d = dict(key=1, item=it, search=s, info=None, count=1, tip=(1163, 226, 757, 470), cur=(1717, 749), view=((0, 0, 1920, 1080), 1.), keep=(), expect=True, rest=time.monotonic() - 1.); c.early(d); j = m.job; self.assertEqual(j[0], 1); c.early(d); self.assertIs(m.job, j)
+        for _ in range(8): m.search.sent()
+        c.open(d); self.assertIs(m.job, j); self.assertFalse(c.rest); self.assertTrue(c.busy); c.forget(1); self.assertIs(m.job, j)          # the same question, no second one
+        c.answer(1, dict(state='less')); self.assertIn('similar', c.busy); a = dict(state='done', id='q', league='L', total=1, time=time.time(), rows=[dict(amount=1., cur='exalted', who='x', hot=False, time=time.time() - 99, ilvl=1, mods={})]); c.answer(1, dict(a, need=0)); self.assertIn('price of the market after 1', said[-1]); c.shut(); self.assertIsNone(m.job)
+        c.early(dict(d, key=2)); self.assertIsNone(m.job); m.search.own.clear(); c.pin = True; c.early(dict(d, key=2)); self.assertIsNone(m.job); c.pin = False; c.early(dict(d, key=2)); c.forget(3); self.assertTrue(m.job); c.forget(2); self.assertIsNone(m.job)
+        s['need'] = 2; m.known['z'] = a; m.less[m._id(s, 'securable')] = 1, 'z'; c.early(dict(d, key=4)); self.assertIsNone(m.job); c.open(dict(d, key=4)); self.assertEqual((c.s['need'], c.ans['total'], c.busy), (1, 1, '')); c.shut()          # answered for fewer conditions before
+
     def test_unidentified(self):
         """One unique with this base, or one that grants the skill in the description: then it is known. Else all of them are on the card, and a click chooses."""
         from PySide6.QtWidgets import QApplication
@@ -730,7 +783,7 @@ class PanelTest(unittest.TestCase):
         e = look('Azure Amulet', 'Amulet', [skill]); q = trade.query(e['search'])['query']; self.assertEqual((e['item']['name'], e['info']['value'], q['name'], q['type'], q['filters']['misc_filters']['filters']['identified']), ('The Everlasting Gaze', .003, 'The Everlasting Gaze', 'Azure Amulet', dict(option='false')))
         self.assertEqual(look('Azure Amulet', 'Amulet')['item']['name'], "Ungil's Harmony")                       # nothing granted: not the one that does
         e = look('Heavy Belt', 'Belt'); q = trade.query(e['search'])['query']; self.assertNotIn('name', q); self.assertEqual(q['type'], 'Heavy Belt'); self.assertIsNone(e['info']); self.assertIn('Headhunter', [n for n, _ in e['search']['maybe']]); asked = []
-        c = panel.Panel(overlay.Overlay(dict(unit='auto', hide_below_ex=0)), NS(look=lambda *a: None, ask=lambda k, s, *a: asked.append(trade.query(s)['query'].get('name')), cancel=lambda: None, room=lambda few=False: True), lambda: p, dict(check_auto=True, trade_status='securable'))
+        c = panel.Panel(overlay.Overlay(dict(unit='auto', hide_below_ex=0)), NS(look=lambda *a: None, ask=lambda k, s, *a: asked.append(trade.query(s)['query'].get('name')), cancel=lambda k: None, doing=lambda k: False, room=lambda few=False: True), lambda: p, dict(check_auto=True, trade_status='securable'))
         c.open(e); g = c.geometry(); self.assertTrue(g.bottom() < 600 and g.left() > 1400, g); n = [n for n, _ in e['search']['maybe']].index('Headhunter'); c.do(('pick', n)); self.assertEqual((c.it['name'], c.info['value'], c.s['choice']), ('Headhunter', 300., n)); self.assertEqual(c.money(300., True)[1], 'Divine Orb')
         c.answer(e['key'], dict(state='done', id='q', league='L', total=9, need=0, rows=[dict(amount=1., cur='exalted', who=str(k), hot=False, time=time.time() - 99, ilvl=1, mods={}) for k in range(3)])); self.assertTrue(abs(c.geometry().bottom() - g.bottom()) < 3); c.do(('reset',)); self.assertEqual(c.it['name'], 'Headhunter'); c.do(('pick', n)); self.assertEqual((c.it['name'], c.info), ('Heavy Belt', None)); self.assertEqual(asked, [None, 'Headhunter', 'Headhunter', None]); c.shut()
 
