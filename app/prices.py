@@ -1,5 +1,5 @@
 """Prices and icons from poe.ninja (PoE2). Everything is kept in data/, refreshed in the background."""
-import base64, difflib, hashlib, json, os, re, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, difflib, hashlib, json, os, re, statistics, threading, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from paths import DATA, ICONS, UICONS
 from stats import plain
@@ -54,6 +54,31 @@ def rolls(l):
     return out
 
 
+PARTS = {'Regal Shard': 'Regal Orb', 'Chance Shard': 'Orb of Chance', 'Transmutation Shard': 'Orb of Transmutation', "Artificer's Shard": "Artificer's Orb"}          # ten of them become one
+
+
+def fair(value, volume, days):
+    """The last price of something that hardly anybody trades can be anything: one odd trade made a Regal Shard worth 168 Exalted Orbs.
+    value: in divine. volume: value of all that was traded, or None. days: changes in % of the last seven days, None without a trade. -> (value or None, is it an estimate)"""
+    now = days[-1] if days else None
+    if volume is None or now is None or now <= -100 or not value: return value, False
+    past = [value * (100 + c) / (100 + now) for c in days if c is not None]; pieces = volume / value
+    if len(past) < 3: return (value, False) if pieces >= 100 else (None, True)          # new on the market
+    return (statistics.median(past[-4:]), True) if pieces < 60 and volume < 50 else (value, False)
+
+
+def rough(i):
+    """Is the price of this entry an estimate? It gets a ~ in front."""
+    return i['kind'] != 'x' or bool(i.get('est'))
+
+
+def shards(items):
+    """One shard is a tenth of its orb, when its own price says nothing or more than the whole orb."""
+    by = {i['name']: i for i in items if i['kind'] == 'x'}
+    for a, b in PARTS.items():
+        if a in by and by.get(b, {}).get('value') and (by[a].get('est') or by[a]['value'] is None or by[a]['value'] > by[b]['value']): by[a].update(value=by[b]['value'] / 10, est=True)
+
+
 class Prices:
     def __init__(self, league, log=print):
         self.league, self.log = league, log
@@ -69,7 +94,7 @@ class Prices:
         for i in sorted(d['items'], key=lambda i: (i.get('n', 9) < 3, i['value'])):      # cheapest variant that is really listed
             if i['kind'] != 'x': by.setdefault(i['name'], i)
             if i['kind'] == 'u': base.setdefault(i.get('base'), {}).setdefault(i['name'], i)
-        self.old = any(i['kind'] == 'u' and 'mods' not in i for i in d['items'])          # saved by an older version: get it again now
+        self.old = any(('est' if i['kind'] == 'x' else 'mods' if i['kind'] == 'u' else 'name') not in i for i in d['items'])          # saved by an older version: get it again now
         self.exact = {(i['name'], i.get('base')): i for i in d['items'] if i['kind'] == 'u'}; self.on_base = base
         self.items, self.rates, self.by_name, self.time = d['items'], d['rates'], by, d['time']          # read by another thread: complete or not at all
         self.version += 1
@@ -113,7 +138,8 @@ class Prices:
                 for i in d['items']:
                     l = val.get(i['id'])
                     if not l or l.get('primaryValue') is None: continue
-                    items.append(dict(kind='x', cat=t, name=i['name'], value=l['primaryValue'] * f, chg=(l.get('sparkline') or {}).get('totalChange'), w=1, h=1, url=i['image'],
+                    s = l.get('sparkline') or {}; vol = l.get('volumePrimaryValue'); v, est = fair(l['primaryValue'] * f, None if vol is None else vol * f, s.get('data'))
+                    items.append(dict(kind='x', cat=t, name=i['name'], value=v, est=est, chg=None if est else s.get('totalChange'), w=1, h=1, url=i['image'],
                                       icon='icons/' + re.sub(r'[^a-z0-9.]+', '_', i['image'].split('/items/')[-1].lower())))
             else:
                 clean = {l['name'] for l in d['lines'] if not l.get('corrupted')}
@@ -127,6 +153,7 @@ class Prices:
             self.error = '; '.join(failed) or 'poe.ninja returned no data'; self.log('price refresh failed: ' + self.error); return False
         if failed and self.items:                              # keep the old numbers of a category that failed
             got = {i['cat'] for i in items}; items += [i for i in self.items if i['cat'] not in got]
+        shards(items); none = sorted(i['name'] for i in items if i['value'] is None); items = [i for i in items if i['value'] is not None]          # no price is better than a wrong one
         self._icons(items)
         d = dict(items=items, rates=rates, time=time.time()); tmp = self.file + '.tmp'
         
@@ -134,7 +161,7 @@ class Prices:
         os.replace(tmp, self.file)
         with self.lock: self._use(d)
         self.error = '; '.join(failed) or None
-        self.log(f'prices: {len(items)} items, 1 div = {rates["exalted"]} ex' + (f', failed {failed}' if failed else '')); return True
+        self.log(f'prices: {len(items)} items, 1 div = {rates["exalted"]} ex, {sum(bool(i.get("est")) for i in items)} estimated' + (f', no price for {none}' if none else '') + (f', failed {failed}' if failed else '')); return True
 
     def _icons(self, items):
         todo = {i['icon']: i['url'] for i in items if not os.path.exists(os.path.join(DATA, i['icon']))}

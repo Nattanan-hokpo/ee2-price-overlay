@@ -66,7 +66,7 @@ EE2 Price Overlay
   ไม่อยากให้อัปเดตเอง เอาเครื่องหมายหน้า "อัปเดตโปรแกรมให้เอง" ในเมนูออก แบบ zip (Portable) จะบอกว่ามีรุ่นใหม่ แต่ต้องโหลดเอง
 
 สิ่งที่ควรรู้
-  - เครื่องหมาย ~ คือราคาประมาณ ใช้กับ unique และ tablet โดยคิดจากแบบที่ถูกที่สุด
+  - เครื่องหมาย ~ คือราคาประมาณ ใช้กับ unique และ tablet โดยคิดจากแบบที่ถูกที่สุด และใช้กับของที่แทบไม่มีคนแลก โดยคิดจากค่ากลาง 4 วันล่าสุด
   - ป้ายราคาบนช่องคลังและบนพื้นใช้ poe.ninja ของ rare และ waystone จึงไม่มีป้าย ให้ชี้เพื่อค้นตลาดแทน
   - ยูนีคที่ยังไม่ตรวจสอบบนพื้นมีป้ายราคาด้วย ถ้าเป็นได้ชิ้นเดียวจะขึ้นราคาเดียว ถ้าเป็นได้หลายชิ้นจะขึ้นราคาต่ำสุดถึงสูงสุด
     ชี้ค้างไว้ การ์ดจะบอกชื่อหรือรายชื่อที่เป็นได้ โดยขึ้นเหนือกล่องคำอธิบายทางขวาของจอ
@@ -135,7 +135,8 @@ The program updates by itself (since 1.11)
   only tells you that there is a new version.
 
 Good to know
-  - "~" marks an estimate: uniques and tablets are counted as their cheapest version.
+  - "~" marks an estimate: uniques and tablets are counted as their cheapest version,
+    and things that hardly anybody trades with the middle price of the last four days.
   - The value cards step aside while you look at an item, and while a shop, the currency exchange or another window is open in
     the middle. What is left is a small button with the total, in an empty strip of the stash and the inventory. With the list
     of all tabs open, the stash card moves to the right of it. Rest the mouse on a card to see through it.

@@ -97,6 +97,30 @@ class PriceTest(unittest.TestCase):
         Ninja.hits.clear(); Ninja.price = [.05]; self.assertTrue(self.p.update()); self.assertTrue(all(h[1] for h in Ninja.hits)); self.assertEqual(self.p.by_name['Chaos Orb']['value'], .05)
         r = prices.Prices(self.p.league); self.assertEqual(r.by_name['Chaos Orb']['value'], .05); self.assertGreater(r.due(15), time.time() + 14 * 60)
 
+    def test_fair(self):
+        """What hardly anybody trades: the middle of the last days, not the last odd trade. New and hardly traded: no price. An answer without these fields: as it is."""
+        for want, *q in (((.4459, False), .4459, None, [None] * 6 + [0]), ((.4459, False), .4459, 11, None), ((None, True), .4459, 11, [None] * 6 + [0]), ((None, True), 1., .3, [None] * 5 + [0, 10]), ((5., False), 5., 600, [None] * 6 + [0]),
+                         ((.01, False), .01, .7, [0, 0, 0, 0, 0, 0, 900]), ((.01, True), .1, .5, [0, 0, 0, 0, 0, 0, 900]), ((.1, True), .1, .5, [None, None, None, None, -10, 0, 0]), ((3.5, False), 3.5, 188, [200, 200, 200, 200, 200, 200, 0]), ((0, False), 0, 0, [0] * 7), ((2., False), 2., 1, [0] * 6 + [-100])):
+            v, est = prices.fair(*q); self.assertEqual((v and round(v, 6), est), want, q)
+
+    def test_shards(self):
+        """The screenshot: two Regal Shards were shown with 336 Exalted Orbs, while ten of them are one Regal Orb."""
+        mk = lambda n, v, e=False: dict(kind='x', name=n, value=v, est=e); I = [mk('Regal Orb', .00267), mk('Regal Shard', None, True), mk('Orb of Chance', .036), mk('Chance Shard', .0035), mk("Artificer's Orb", .003), mk("Artificer's Shard", .0301), mk('Transmutation Shard', None, True)]
+        prices.shards(I); v = {i['name']: (i['value'] and round(i['value'], 6), i['est']) for i in I}; self.assertEqual((v['Regal Shard'], v['Chance Shard'], v["Artificer's Shard"], v['Transmutation Shard']), ((.000267, True), (.0035, False), (.0003, True), (None, True)))
+
+    def test_thin(self):
+        """Through the whole loader: left out, or marked as an estimate; and what an older version saved is loaded again at once."""
+        real = prices._json
+        def thin(url):
+            d = json.loads(json.dumps(real(url)))
+            if 'type=Runes' in url: d['lines'][0].update(volumePrimaryValue=.02, sparkline=dict(totalChange=0, data=[None] * 6 + [0]))
+            if 'type=Idols' in url: d['lines'][0].update(volumePrimaryValue=.2, sparkline=dict(totalChange=900, data=[0] * 6 + [900]))
+            return d
+        with mock.patch.object(prices, '_json', thin): self.assertTrue(self.p.update())
+        b = self.p.by_name; self.assertNotIn('Runes item', b); self.assertAlmostEqual(b['Idols item']['value'], .004); self.assertEqual([prices.rough(b[k]) for k in ('Idols item', 'Chaos Orb', 'UniqueJewels A')], [True, False, True]); self.assertIsNone(b['Idols item']['chg']); self.assertFalse(self.p.old)
+        w = worker.Worker(dict(refresh_minutes=15), None, lambda m: None); w.prices = self.p; self.assertEqual(w.tag('Idols item')[1:], (True, None)); self.assertFalse(w.tag('Chaos Orb')[1]); self.assertIsNone(w.tag('Runes item')); self.assertEqual(round(w.value({'Idols item': 5, 'Runes item': 9}), 4), .02)
+        d = json.loads(pathlib.Path(self.p.file).read_text(encoding='utf-8')); [i.pop('est', None) for i in d['items']]; pathlib.Path(self.p.file).write_text(json.dumps(d), encoding='utf-8'); q = prices.Prices(self.p.league, lambda m: None); self.assertTrue(q.old); self.assertEqual(q.due(15), 0)
+
     def test_one_list_fails(self):
         self.p.update(); Ninja.broken = {'Runes'}; Ninja.price = [.06]; self.assertTrue(self.p.update()); self.assertEqual(self.p.by_name['Runes item']['value'], .04); self.assertEqual(self.p.by_name['Idols item']['value'], .06)
 

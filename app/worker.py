@@ -8,7 +8,7 @@ from ground import Ground, unique
 from ocr import Ocr
 from paths import DATA
 from panels import CELL, INV, STASH
-from prices import Prices
+from prices import Prices, rough
 from recipes import Recipes
 from exchange import Exchange
 from scan import Book, Scanner
@@ -46,7 +46,7 @@ class Worker(threading.Thread):
 
     def tag(self, name):
         """The price beside a label: (value, is it an estimate, lowest value if it can be several things) or None. '?' in front: an unidentified unique with this base."""
-        if name[0] != '?': i = self.prices.by_name.get(name); return i and (i['value'], i['kind'] != 'x', None)
+        if name[0] != '?': i = self.prices.by_name.get(name); return i and (i['value'], rough(i), None)
         v = [i['value'] for _, i in self.prices.maybe(name[1:], self.uniques.get(name[1:], ())) if i]; return (v[0], True, v[-1] if v[0] > 1.5 * v[-1] else None) if v else None
 
     def _label(self, img, i):
@@ -212,7 +212,7 @@ class Worker(threading.Thread):
         r = x.read(img, self.scan.panels.at, self.ground.index); self.rush = r is not None and (x.moved or x.left > 0)          # scrolled, or not all names read yet: look again soon
         for q in x.fresh:
             if q not in self.logged and len(self.logged) < 3000: self.logged.add(q); self.log('exchange: ' + q)
-        x.fresh = []; b = self.prices.by_name; return r and [dict(i, value=b[i['name']]['value'], approx=b[i['name']]['kind'] != 'x', named=True) for i in r if i['name'] in b] if r is not None else None
+        x.fresh = []; b = self.prices.by_name; return r and [dict(i, value=b[i['name']]['value'], approx=rough(b[i['name']]), named=True) for i in r if i['name'] in b] if r is not None else None
 
     @staticmethod
     def _on(o, cur): return 0 <= cur[0] - o[0] < 12 * CELL and 0 <= cur[1] - o[1] < o[2] * CELL
@@ -299,7 +299,7 @@ class Worker(threading.Thread):
                     today=self.store.gain_today(self.value), hist=[p for p in self.store.hist if time.time() - p[0] < 7 * 86400], age=time.time() - self.prices.time)
 
     def _priced(self, items):
-        b = self.prices.by_name; return [dict(x=i['x'], y=i['y'], w=i['w'], h=i['h'], value=b[i['name']]['value'] * i['n'], approx=i['approx'], low=i.get('low')) for i in items if i['name'] in b]
+        b = self.prices.by_name; return [dict(x=i['x'], y=i['y'], w=i['w'], h=i['h'], value=b[i['name']]['value'] * i['n'], approx=i['approx'] or bool(b[i['name']].get('est')), low=i.get('low')) for i in items if i['name'] in b]
 
     def _slots(self, img, x0, y0, rows, c, cur, tip, near, wait=1e9):
         """The items in plain slots. While a tooltip hides some of them, what is known stays.

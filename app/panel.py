@@ -200,7 +200,7 @@ class Panel(QWidget):
             if i: say(w - 180, y, 166, 15, 'poe.ninja', 11.5, DIM, right=True); t, n = self.money(i['value'] * self.count); self._ninja(o, L, w - 14, y + 30, t, n, i)
             y += 52
         elif i:
-            say(14, y, 260, 15, 'poe.ninja', 11.5, DIM); t, n = self.money(i['value'] * self.count); e = coin(14, y + 32, t, n, 27, GOLD)
+            say(14, y, 300, 15, 'poe.ninja' + (' · ' + T('few') if i.get('est') else ''), 11.5, DIM); t, n = self.money(i['value'] * self.count); t = '~' * bool(i.get('est')) + t; e = coin(14, y + 32, t, n, 27, GOLD)
             if i.get('chg') is not None and abs(i['chg']) >= 1: o.append(lambda p, e=e, y=y: (L.trend(p, e + 62, y + 33, i['chg'])))
             if self.count > 1: t, n = self.money(i['value']); say(w - 190, y, 176, 15, T('each'), 11.5, DIM, right=True); self._ninja(o, L, w - 14, y + 30, t, n, None)
             y += 52

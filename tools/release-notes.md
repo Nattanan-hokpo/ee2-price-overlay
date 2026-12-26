@@ -1,4 +1,9 @@
-**ติดตั้ง:** โหลด `EE2-Price-Overlay-Setup-1.11.1.exe` แล้วเปิด (ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ และไม่ต้องมี Exiled Exchange 2) ถ้ามีรุ่นเก่าอยู่ ติดตั้งทับได้เลย การตั้งค่าและข้อมูลคลังยังอยู่
+**ติดตั้ง:** โหลด `EE2-Price-Overlay-Setup-1.11.2.exe` แล้วเปิด (ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ และไม่ต้องมี Exiled Exchange 2) ถ้ามีรุ่นเก่าอยู่ ติดตั้งทับได้เลย การตั้งค่าและข้อมูลคลังยังอยู่
+
+แก้ใน 1.11.2: ราคาเพี้ยนของชิ้นที่แทบไม่มีคนแลก
+- Regal Shard เคยขึ้นชิ้นละ 168 Ex เพราะ poe.ninja ใช้ราคาจากการแลกแปลกๆ ครั้งเดียว ตอนนี้เศษที่ราคาเชื่อไม่ได้คิดจากก้อนเต็มหาร 10
+- ชิ้นที่มีคนแลกน้อยใช้ค่ากลางของ 4 วันล่าสุด และมี ~ นำหน้าราคา
+- ชิ้นที่เพิ่งมีคนแลกแค่วันสองวันและน้อยชิ้น ไม่แสดงราคา ดีกว่าแสดงผิด
 
 แก้ใน 1.11.1: หน้าชุดรูปอักขระ
 - ถ้าแถวบนสุดเป็นแถวสองชั้น (รูน 6 ตัวขึ้นไป) ราคาของแถวนั้นมักไม่ขึ้น ตอนนี้ขึ้นแล้ว
@@ -27,6 +32,8 @@
 ไฟล์ไม่มีลายเซ็นผู้เผยแพร่ Windows อาจเตือน และเครื่องที่เปิดกฎป้องกัน ransomware ขั้นสูงของ Defender จะบล็อก (Access is denied)
 
 ---
+**Fixed in 1.11.2:** wrong prices of things that hardly anybody trades. One odd trade on poe.ninja made a Regal Shard worth 168 Exalted Orbs. A shard whose own price says nothing now counts as a tenth of its orb, other thinly traded things get the middle of their last four days, with a ~ in front, and what was traded only on a day or two and in small numbers has no price.
+
 **Fixed in 1.11.1:** in the list of rune combinations, the first row often had no price when it was two lines high (six runes or more). A price is always that of the whole stack: "2x" is counted twice.
 
 **New in 1.11:** the program updates by itself. From 1.10 or older, download it one last time; after that a new one is loaded in the background, compared with its SHA-256, and put in one minute after you close the game or at the next start of the program. "Update to ..." in the menu does it at once, and the same menu switches it off. When an update fails, the old version is put back and opened again. The portable copy only tells you that there is a new version.
