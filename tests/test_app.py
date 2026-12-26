@@ -386,7 +386,31 @@ class GroundTest(unittest.TestCase):
         im = self.scene('Uncut Gem (Lv 8)'); im = np.vstack([im, im]); g.read(im, now=9); self.assertEqual(len(g.known), 2)
 
 
+    def test_uniques_by_their_colour(self):
+        """Orange text, border or background, and red on white: an unidentified unique. Its label carries only the name of the base."""
+        import ground
+        from types import SimpleNamespace as NS
+        def label(fill, ink): im = np.full((36, 130, 3), fill, np.uint8); cv2.putText(im, 'Heavy Belt', (6, 24), cv2.FONT_HERSHEY_SIMPLEX, .6, ink, 1, cv2.LINE_AA); return im
+        O = (37, 96, 188)
+        for fill, ink, want in (((13, 13, 53), O, True), ((0, 0, 0), (37, 96, 175), True), (O, (0, 0, 0), True), (O, (255, 255, 255), True), ((255, 255, 255), (0, 0, 255), True), ((0, 0, 0), (119, 255, 255), False), ((0, 0, 0), (255, 136, 136), False), ((0, 0, 0), (200, 200, 200), False), ((255, 255, 255), (0, 0, 0), False), ((0, 0, 0), (130, 175, 220), False)): self.assertEqual(ground.unique(label(fill, ink)), want, (fill, ink))
+        p = prices.Prices('T ' + self.id(), lambda m: None); u = lambda n, b, v: dict(kind='u', name=n, base=b, value=v, n=50, mods={}); p._use(dict(items=[u('Headhunter', 'Heavy Belt', 300.), u('Waistgate', 'Heavy Belt', .003), u('Candlemaker', 'Sombre Gloves', .1), dict(kind='x', name='Chaos Orb', value=.04)], rates={}, time=1))
+        w = worker.Worker(dict(refresh_minutes=15), None, lambda m: None); w.prices = p; w.uniques = {'Heavy Belt': ['Headhunter', 'Headhunterr', 'New One', 'INCOMPLETE'], 'Sombre Gloves': ['Candlemaker'], 'Silk Robe': ['Temporalis']}
+        im = np.zeros((300, 800, 3), np.uint8); im[100:136, 200:330] = label((13, 13, 53), O); b = dict(name='Heavy Belt', n=1, x=200, y=100, w=130, h=36); self.assertEqual(w._label(im, b)['name'], '?Heavy Belt'); self.assertEqual(w._label(im, dict(b, name='?Heavy Belt'))['name'], '?Heavy Belt')
+        im[100:136, 200:630] = (13, 13, 53); im[100:136, 350:480] = label((13, 13, 53), O); self.assertIsNone(w._label(im, dict(b, w=430)))                     # the title of a description
+        self.assertIsNone(w._label(np.zeros_like(im), b)); self.assertEqual(w._label(im, dict(b, name='Chaos Orb'))['name'], 'Chaos Orb'); self.assertIsNone(w._label(im, dict(b, name='Sapphire')))
+        self.assertEqual([w.tag(n) for n in ('?Heavy Belt', '?Sombre Gloves', '?Silk Robe', 'Chaos Orb', 'x')], [(300., True, .003), (.1, True, None), None, (.04, False, None), None]); self.assertEqual([n for n, _ in p.maybe('Heavy Belt', w.uniques['Heavy Belt'])], ['Headhunter', 'Waistgate', 'New One'])
+
+    def test_name_with_quality(self):
+        g, r = self.ground(['Superior Orb of Chance']); self.assertEqual(g.read(self.scene('Superior Orb'), now=0)[0]['name'], 'Orb of Chance')
+
+
 class TagTest(unittest.TestCase):
+    def test_range(self):
+        """It can be several things: both ends, wider than one price."""
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([]); o = overlay.Overlay(dict(unit='auto', hide_below_ex=5)); o.rates = dict(exalted=300, chaos=25); t = overlay.Tags(o, None, {'A': (2., True, None), 'B': (2., True, .001), 'C': (.002, True, .001)}.get); t.view = ((0, 0, 1200, 700), 1.)
+        self.assertGreater(t.tag('B', 1, 24).width(), 1.5 * t.tag('A', 1, 24).width()); self.assertIsNone(t.tag('C', 1, 24))
+
     def test_tags(self):
         """Drawn beside the label, on the other side at the edge of the screen, gone with the game."""
         from PySide6.QtWidgets import QApplication; from PySide6.QtGui import QImage
@@ -682,12 +706,33 @@ class PanelTest(unittest.TestCase):
         W.prices = type('P', (), dict(exact={}, by_name={'Candlemaker': dict(value=.1, name='Candlemaker')})); h = hover.Hover(W, ev.append, dict(language='en', ee2_dir=''), lambda *_: None); h.reader, h.stats, h.table = R(), TradeTest.i if hasattr(TradeTest, 'i') else stats.StatIndex(json.loads(gzip.open(stats.BASE, 'rt', encoding='utf-8').read()), 'en'), dict(uniques={})
         def run(sec):
             for _ in range(int(sec / .05)): clock[0] += .05; h.step(1, clock[0])
-        press = [False]
+        press = [False]; W.prices.maybe = lambda b, n: []
         with mock.patch.object(hover.win, 'clicked', lambda: press[0]), mock.patch.object(hover.win, 'cursor', lambda: cur[0]), mock.patch.object(hover.win, 'rect', lambda w: (0, 0, 1920, 1080)), mock.patch.object(hover.time, 'monotonic', lambda: clock[0]):
             run(1); self.assertEqual([bool(e and e['search']) for e in ev], [False, True]); self.assertEqual(ev[1]['info']['value'], .1); run(1); self.assertEqual(len(ev), 2); pic[0] = np.zeros_like(pic[0]); run(.5); self.assertIsNone(ev[-1])
             pic[0] = TooltipTest().scene(); cur[0] = (1800, 1000); run(1); self.assertEqual(len(ev), 3); h.cfg['check_delay'] = 3; cur[0] = (900, 560); run(2.5); cur[0] = (912, 550); run(.4); self.assertEqual(len(ev), 3); run(.3); self.assertTrue(ev[-1]['search']); self.assertEqual(len(ev), 4)          # waits; a small movement does not start it again
             press[0] = True; h.step(1, clock[0]); press[0] = False; self.assertEqual(ev[-1], 'click'); run(2.8); self.assertEqual(len(ev), 5); run(.5); self.assertEqual(len(ev), 6)          # a click: gone at once, and the time starts again
             pic[0] = np.zeros_like(pic[0]); run(.5); pic[0] = TooltipTest().scene(); cur[0] = (1800, 1000); run(4); self.assertEqual(len(ev), 7)                                       # a header far away from the mouse is no description of an item under it
+            pic[0] = TooltipTest().scene(600, 1610, 309); cur[0] = (600, 420); run(4); self.assertEqual(len(ev), 8); e = ev[-1]; self.assertTrue(e['search'] and abs(e['foot'] - 594) < 9 and e['cur'][0] > 1880 and e['keep'] == (), e['tip'])          # at the right edge: of an item on the ground
+
+    def test_unidentified(self):
+        """One unique with this base, or one that grants the skill in the description: then it is known. Else all of them are on the card, and a click chooses."""
+        from PySide6.QtWidgets import QApplication
+        from types import SimpleNamespace as NS
+        app = QApplication.instance() or QApplication([]); text.use('en'); t = json.loads(gzip.open(stats.BASE, 'rt', encoding='utf-8').read()); u = lambda n, b, v, **m: dict(kind='u', name=n, base=b, value=v, n=50, mods=m); p = prices.Prices('T ' + self.id(), lambda m: None)
+        p._use(dict(items=[u('The Everlasting Gaze', 'Azure Amulet', .003, **{stats.plain('Grants Skill: Level # Blessing of Lunaris'): [3, 19]}), u("Ungil's Harmony", 'Azure Amulet', .001), u('Headhunter', 'Heavy Belt', 300.), u('Waistgate', 'Heavy Belt', .003)], rates=dict(exalted=300., chaos=25.), time=1))
+        ix = stats.StatIndex(t, 'en'); skill = ix.lines(['Grants Skill: Level 18 Blessing of Lunaris'], (), ('skill',))[0]; skill.update(kind='skill', ids=[]); self.assertIsNotNone(skill['stat'])
+
+        def look(base, cls, mods=()):
+            it = dict(rarity='unique', name=base, base=base, cls=cls, mods=list(mods), props={}, corrupted=False, twice=False, unid_tier=None, identified=False, mirrored=False, sanctified=False); ev = []; pic = TooltipTest().scene(600, 1610, 309)
+            h = hover.Hover(NS(prices=p, names={}, enabled=True, cam=NS(grab=lambda w, r, box=None, *a: (pic if box is None else pic[box[1]:box[3], box[0]:box[2]], 0.))), ev.append, dict(language='en', ee2_dir='', check_delay=3), lambda *_: None); h.reader, h.stats, h.table = NS(title=lambda i, q: it, body=lambda i, q, d: d), ix, t; h.panels = NS(dialog=lambda *a: False)
+            with mock.patch.object(hover.win, 'rect', lambda w: (0, 0, 1920, 1080)): self.assertTrue(h.look(1, (600, 420)))
+            return ev[-1]
+        e = look('Azure Amulet', 'Amulet', [skill]); q = trade.query(e['search'])['query']; self.assertEqual((e['item']['name'], e['info']['value'], q['name'], q['type'], q['filters']['misc_filters']['filters']['identified']), ('The Everlasting Gaze', .003, 'The Everlasting Gaze', 'Azure Amulet', dict(option='false')))
+        self.assertEqual(look('Azure Amulet', 'Amulet')['item']['name'], "Ungil's Harmony")                       # nothing granted: not the one that does
+        e = look('Heavy Belt', 'Belt'); q = trade.query(e['search'])['query']; self.assertNotIn('name', q); self.assertEqual(q['type'], 'Heavy Belt'); self.assertIsNone(e['info']); self.assertIn('Headhunter', [n for n, _ in e['search']['maybe']]); asked = []
+        c = panel.Panel(overlay.Overlay(dict(unit='auto', hide_below_ex=0)), NS(look=lambda *a: None, ask=lambda k, s, *a: asked.append(trade.query(s)['query'].get('name')), cancel=lambda: None, room=lambda few=False: True), lambda: p, dict(check_auto=True, trade_status='securable'))
+        c.open(e); g = c.geometry(); self.assertTrue(g.bottom() < 600 and g.left() > 1400, g); n = [n for n, _ in e['search']['maybe']].index('Headhunter'); c.do(('pick', n)); self.assertEqual((c.it['name'], c.info['value'], c.s['choice']), ('Headhunter', 300., n)); self.assertEqual(c.money(300., True)[1], 'Divine Orb')
+        c.answer(e['key'], dict(state='done', id='q', league='L', total=9, need=0, rows=[dict(amount=1., cur='exalted', who=str(k), hot=False, time=time.time() - 99, ilvl=1, mods={}) for k in range(3)])); self.assertTrue(abs(c.geometry().bottom() - g.bottom()) < 3); c.do(('reset',)); self.assertEqual(c.it['name'], 'Headhunter'); c.do(('pick', n)); self.assertEqual((c.it['name'], c.info), ('Heavy Belt', None)); self.assertEqual(asked, [None, 'Headhunter', 'Headhunter', None]); c.shut()
 
 
 class DrawTest(unittest.TestCase):

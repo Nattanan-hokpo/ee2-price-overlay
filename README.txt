@@ -56,6 +56,8 @@ EE2 Price Overlay
 สิ่งที่ควรรู้
   - เครื่องหมาย ~ คือราคาประมาณ ใช้กับ unique และ tablet โดยคิดจากแบบที่ถูกที่สุด
   - ป้ายราคาบนช่องคลังและบนพื้นใช้ poe.ninja ของ rare และ waystone จึงไม่มีป้าย ให้ชี้เพื่อค้นตลาดแทน
+  - ยูนีคที่ยังไม่ตรวจสอบบนพื้นมีป้ายราคาด้วย ถ้าเป็นได้ชิ้นเดียวจะขึ้นราคาเดียว ถ้าเป็นได้หลายชิ้นจะขึ้นราคาต่ำสุดถึงสูงสุด
+    ชี้ค้างไว้ การ์ดจะบอกชื่อหรือรายชื่อที่เป็นได้ โดยขึ้นเหนือกล่องคำอธิบายทางขวาของจอ
   - ยอดรวมนับเฉพาะแท็บที่เคยเปิดดู แท็บ Gem ต้องเลื่อนดูให้ครบ
   - ยังอ่านแท็บ Quad ไม่ได้ และไม่แสดงราคาในคลังกิลด์
   - ใช้กับเกมภาษาไทยและอังกฤษ ทดสอบจริงแล้วกับเกมภาษาไทยที่จอ 1920x1080
@@ -119,6 +121,8 @@ Good to know
   - Items to choose from in a ritual and in the shops of NPCs get tags as well, as far as poe.ninja has a price for them.
   - The × of a card closes it; the prices on the items stay. The small button or the menu brings it back.
   - The tags in the stash and on the ground use poe.ninja, so rares and waystones have none: point at them instead.
+  - An unidentified unique on the ground gets a tag too: one price when only one unique has that base, else the lowest and
+    the highest. Point at it, and the card names it or lists what it can be. The card stands above the description at the right.
   - The total covers the tabs you have opened. Scroll through a gem tab once. Quad tabs and the guild stash are not read.
   - Works with the Thai and the English game. Tried in the real game only in Thai at 1920x1080.
   - Exiled Exchange 2 is optional. When it is installed, item names and the league are read from it; its files are never changed.

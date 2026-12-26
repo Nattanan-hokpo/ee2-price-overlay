@@ -1,5 +1,5 @@
 """Prices and icons from poe.ninja (PoE2). Everything is kept in data/, refreshed in the background."""
-import base64, hashlib, json, os, re, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, difflib, hashlib, json, os, re, threading, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from paths import DATA, ICONS, UICONS
 from stats import plain
@@ -58,20 +58,26 @@ class Prices:
     def __init__(self, league, log=print):
         self.league, self.log = league, log
         self.file = os.path.join(DATA, 'prices_' + re.sub(r'\W+', '_', league) + '.json')
-        self.items, self.rates, self.by_name, self.time, self.version, self.exact, self.old = [], {}, {}, 0, 0, {}, False
+        self.items, self.rates, self.by_name, self.time, self.version, self.exact, self.on_base, self.old = [], {}, {}, 0, 0, {}, {}, False
         self.lock = threading.Lock(); self.error = None; self.fails, self.next, self.todo = 0, 0, 0
         try:
             with open(self.file, encoding='utf-8') as f: self._use(json.load(f))
         except Exception: pass
 
     def _use(self, d):
-        by = {i['name']: i for i in d['items'] if i['kind'] == 'x'}
+        by = {i['name']: i for i in d['items'] if i['kind'] == 'x'}; base = {}
         for i in sorted(d['items'], key=lambda i: (i.get('n', 9) < 3, i['value'])):      # cheapest variant that is really listed
             if i['kind'] != 'x': by.setdefault(i['name'], i)
+            if i['kind'] == 'u': base.setdefault(i.get('base'), {}).setdefault(i['name'], i)
         self.old = any(i['kind'] == 'u' and 'mods' not in i for i in d['items'])          # saved by an older version: get it again now
-        self.exact = {(i['name'], i.get('base')): i for i in d['items'] if i['kind'] == 'u'}
+        self.exact = {(i['name'], i.get('base')): i for i in d['items'] if i['kind'] == 'u'}; self.on_base = base
         self.items, self.rates, self.by_name, self.time = d['items'], d['rates'], by, d['time']          # read by another thread: complete or not at all
         self.version += 1
+
+    def maybe(self, base, names=()):
+        """What an unidentified unique with this base can be. names: all that exist, for some have no price. -> [(name, entry or None)], the dearest first"""
+        have = self.on_base.get(base, {}); rest = [n for n in names if n not in have and n != 'INCOMPLETE' and not difflib.get_close_matches(n, have, 1, .85)]          # poe.ninja spells one of them differently
+        return sorted(have.items(), key=lambda q: -q[1]['value']) + [(n, None) for n in rest]
 
     def due(self, minutes):
         """Time of the next automatic refresh. After a failure: again in 1, 2, 4, ... at most 15 minutes."""

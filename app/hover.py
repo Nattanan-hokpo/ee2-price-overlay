@@ -86,8 +86,8 @@ class Hover(threading.Thread):
         s = r[3] / H; img = raw if r[3] == H else cv2.resize(raw, (round(r[2] / s), H), interpolation=cv2.INTER_AREA if s > 1 else cv2.INTER_CUBIC); c = ((cur[0] - r[0]) / s, (cur[1] - r[1]) / s); t = tooltip.find(img, c)
         o = getattr(self.wk, 'pick', None); o = o if o and o[3] else None          # the rewards of a ritual: the only window in the middle where the card is wanted
         if t is None or t.get('part') or not o and self.panels.dialog(img, t['rect']): self._gone(); return False
-        x, y, tw, th = t['rect']
-        if not t['column'] and max(x - c[0], c[0] - x - tw, y - c[1], c[1] - y - th, 0) > 230: self._gone(); return False                     # the header of some other window
+        x, y, tw, th = t['rect']; W = img.shape[1]; far = not t['column'] and max(x - c[0], c[0] - x - tw, y - c[1], c[1] - y - th, 0) > 230; corner = far and x + tw > W - 8          # corner: of an item on the ground, which the game describes at the right edge
+        if far and not corner: self._gone(); return False                                                                                   # the header of some other window
         k = tooltip.print_of(t); pic = tooltip.look_of(img, t); d = next((q for q in self.known.get(k, ()) if tooltip.same(q['pic'], pic)), None)
         if d is None:
             it = self.reader.title(img, t)
@@ -96,30 +96,44 @@ class Hover(threading.Thread):
                 self._gone(); return self._keep(k, dict(item=None, pic=pic))
             self.count += 1; d = dict(item=it, search=None, full=False, pic=pic, n=self.count)
         elif d['item'] is None: self._gone(); return True
-        self.wk_info(d); W = img.shape[1]; key = d['n']; box = [int(q * s) for q in (max(0, x + 30), y + 6, min(W, x + tw - 30), y + 44)]
+        self.wk_info(d); key = d['n']; box = [int(q * s) for q in (max(0, x + 30), y + 6, min(W, x + tw - 30), y + 44)]
         more = trade.gear(d['item']) or d['info'] is None and d['item']['cls'] in trade.SOLD
         if not d['info'] and not more: self._gone(); return self._keep(k, d)
         self.shown = [key, box, time.monotonic(), r, raw[box[1]:box[3], box[0]:box[2]].copy(), t['column'] and (r[0] + (x - 330) * s, r[1] + (y - 12) * s, r[0] + (x + tw + 340) * s, r[1] + (y + th + 24) * s)]
-        ev = dict(key=key, shop=getattr(self.wk, 'title_ok', None) is False, tip=t['rect'], cur=c, view=(tuple(r), s), keep=RITUAL(o, W) if o else ((t['column'][0] - 330, t['column'][1], t['column'][2] + 670, t['column'][3]),) if t['column'] else ((W - 628, 588, 622, 268),) if c[0] > W - 660 else ((14, 130, 640, 640),) if c[0] < 660 else ())
+        ev = dict(key=key, shop=getattr(self.wk, 'title_ok', None) is False, tip=t['rect'], cur=c, view=(tuple(r), s), keep=RITUAL(o, W) if o else ((t['column'][0] - 330, t['column'][1], t['column'][2] + 670, t['column'][3]),) if t['column'] else () if corner else ((W - 628, 588, 622, 268),) if c[0] > W - 660 else ((14, 130, 640, 640),) if c[0] < 660 else ())
+        if corner: ev.update(tip=(x - 56, y, tw + 56, th), cur=(W - 14, y + 30), foot=y - 6)          # the card stands on it, out of the way of the fight
         if d['full'] or self.cfg.get('check_delay', 0) < 1: self.tell(dict(ev, item=d['item'], search=d['search'], info=d['info'], count=d.get('count', 1), expect=more))          # the name first, when it is to be quick
         if not d['full']:
             t0 = time.perf_counter(); it = self.reader.body(img, t, d['item'])
             if it['rarity'] in ('rare', 'magic') and it['identified'] and not it['mods'] and more: self._gone(); return False          # not all of it is on the screen yet: a search would find anything
             it['bases'] = self.table['uniques'].get(it['name'], []); d['full'] = True; d['count'] = int(it['props'].get('stack', 1)) or 1
-            make = lambda it=it, i=d['info']: trade.plan(it, self.stats, i)
+            maybe = self.maybe(it) if it['rarity'] == 'unique' and not it['identified'] else []
+            if len(maybe) == 1: it.update(name=maybe[0][0], guess=True, bases=self.table['uniques'].get(maybe[0][0], [])); d['info'] = maybe[0][1]; maybe = []
+
+            def make(n=None, it=it, info=d['info']):
+                if n is not None: info = maybe[n][1]; it = dict(it, name=maybe[n][0], guess=True, bases=self.table['uniques'].get(maybe[n][0], []))
+                s = trade.plan(it, self.stats, info); return s and dict(s, fresh=lambda: make(n), make=make, maybe=maybe, choice=n, item=it, info=info)
             if more: d['search'] = make()
-            if d['search']: d['search']['fresh'] = make
             self.log(f'item: {it["rarity"]} {it["name"]} | {it["base"]} | {len(it["mods"])} stats, {sum(m["stat"] is None for m in it["mods"])} unknown, {(time.perf_counter() - t0) * 1e3:.0f} ms')
             odd = [m['text'] for m in it['mods'] if m['stat'] is None]
             if odd: self.log('item: lines not known: ' + ' | '.join(odd[:4]))
             self.tell(dict(ev, item=it, search=d['search'], info=d['info'], count=d['count'], expect=more))
         return self._keep(k, d)
 
+    def maybe(self, it):
+        """The uniques an unidentified one can be. Its description already shows the skill it grants, which not all of them have."""
+        if not hasattr(self, 'on_base'): self.on_base = stats.on_base(self.table)
+        c = self.wk.prices.maybe(it['base'], self.on_base.get(it['base'], ())); S = [m for m in it['mods'] if m['kind'] == 'skill']; T = {t for m in S if m['stat'] is not None for t, _ in self.stats.english.get(m['stat'], ())}
+        if any(m['stat'] is None for m in it['mods']): return c
+        has = lambda i: any(k in T for k in i['mods']) if S else not any(k.startswith('grantsskill') for k in i['mods'])
+        fit = [q for q in c if q[1] is None or has(q[1])]; return fit if any(q[1] for q in fit) else c
+
     def wk_info(self, d):
         """The entry on poe.ninja: this unique with this base when there is one."""
         it, p = d['item'], self.wk.prices; i = p.exact.get((it['name'], it['base'])) if it['rarity'] == 'unique' else None
         d['info'] = i or (p.by_name.get(it['name']) if it['rarity'] not in ('rare', 'magic') or it['cls'] == 'TowerAugment' else None)
         if d['info'] is None and it['cls'] == 'TowerAugment': d['info'] = p.by_name.get(it['base'])
+        if it['rarity'] == 'unique' and it['name'] == it['base'] in self.table['bases']: d['info'] = None          # not identified: the price of a common one with this name says nothing
 
     def _keep(self, k, d):
         if len(self.known) > 250: self.known.clear()

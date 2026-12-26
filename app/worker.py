@@ -2,9 +2,9 @@
 import threading, time, traceback
 import numpy as np, cv2
 from ctypes import wintypes as W
-import names, win
+import names, stats, win
 from follow import Camera, Follower
-from ground import Ground
+from ground import Ground, unique
 from ocr import Ocr
 from panels import CELL, INV, STASH
 from prices import Prices
@@ -31,7 +31,7 @@ class Worker(threading.Thread):
         self.stop, self.reload = threading.Event(), threading.Event(); self.status = T('starting'); self.want = None; self.prices = None; self.forget = False; self.book_version = -1; self.now = False
         self.caches, self.inv_cache, self.cur, self.settle, self.last = {}, {}, None, 0, None; self.enabled = True
         self.title_ok = None; self.store = None; self.game = None; self.ms = 0; self.logged = set(); self.cam = Camera(log); self.follow = Follower(self.cam, log)
-        self.frame, self.tip, self.nudge, self.preview, self.mid = None, False, threading.Event(), False, (0., False); self.pick, self.picks, self.asked = None, {}, 0.          # pick: slots to choose from in the middle (what panels.offer says, and the place of the red cross)
+        self.uniques = {}; self.frame, self.tip, self.nudge, self.preview, self.mid = None, False, threading.Event(), False, (0., False); self.pick, self.picks, self.asked = None, {}, 0.          # pick: slots to choose from in the middle (what panels.offer says, and the place of the red cross)
 
     def visible(self):
         """Is there a game to draw on at this moment? Asked by the window, which must not wait for the next look."""
@@ -40,6 +40,17 @@ class Worker(threading.Thread):
     # ---- prices ------------------------------------------------------------------------------------------------
     def value(self, items):
         b = self.prices.by_name; return sum(b[k]['value'] * n for k, n in items.items() if k in b)
+
+    def tag(self, name):
+        """The price beside a label: (value, is it an estimate, lowest value if it can be several things) or None. '?' in front: an unidentified unique with this base."""
+        if name[0] != '?': i = self.prices.by_name.get(name); return i and (i['value'], i['kind'] != 'x', None)
+        v = [i['value'] for _, i in self.prices.maybe(name[1:], self.uniques.get(name[1:], ())) if i]; return (v[0], True, v[-1] if v[0] > 1.5 * v[-1] else None) if v else None
+
+    def _label(self, img, i):
+        """A label with the name of a base is worth something when it is a unique. The title of a description looks the same, but it is much wider than its text."""
+        n = i['name']; x, y, w, h = (max(0, int(i[k])) for k in 'xywh')
+        if n[0] != '?' and (n in self.uniques or n in self.prices.on_base) and w < .45 * h * len(n) + 20 and unique(img[y:y + h, x:x + w]): return dict(i, name='?' + n)
+        return i if n[0] == '?' or n in self.prices.by_name else None
 
     def _price_loop(self):
         """Runs as long as the program is open, with or without the game: new prices every refresh_minutes, sooner after a failure."""
@@ -76,7 +87,7 @@ class Worker(threading.Thread):
     def run(self):
         try:
             cv2.setNumThreads(2); win.k.SetPriorityClass(W.HANDLE(-1), 0x4000)          # below normal: the game goes first
-            self.ocr = Ocr(); self.scan = Scanner(self.ocr); self.names, self.icon_names = names.load(self.cfg['ee2_dir'], self.cfg['language'])
+            self.ocr = Ocr(); self.scan = Scanner(self.ocr); self.names, self.icon_names = names.load(self.cfg['ee2_dir'], self.cfg['language']); self.uniques = stats.on_base(stats.load(self.cfg['ee2_dir'], self.cfg['language']))
             self.prices = Prices(self.cfg['league'], self.log); self.store = Store(self.cfg['league']); self.book_version = -1
             threading.Thread(target=self._price_loop, daemon=True).start()
         except Exception: self.log(traceback.format_exc()); self.status = T('failed'); return
@@ -145,7 +156,7 @@ class Worker(threading.Thread):
             res = [dict(i, x=i['x'] + x0, y=i['y'] + y0) for i in self.ground.read(img[y0:y1, x0:x1], sure=sure)] if x1 - x0 > 60 else []
             for q in self.ground.fresh:
                 if q not in self.logged and len(self.logged) < 3000: self.logged.add(q); self.log('label: ' + q)
-            self.ground.fresh = []; st['ground'] = [i for i in res if i['name'] in self.prices.by_name]
+            self.ground.fresh = []; st['ground'] = [i for i in (self._label(img, i) for i in res) if i]
             self.follow.offer(view, raw, t, [dict(i, x=i['x'] * s, y=i['y'] * s, w=i['w'] * s, h=i['h'] * s) for i in st['ground']])
         elif not self.cfg['show_ground'] or so and io or self.pick: self.follow.clear()
         if self.cfg['show_session'] and self.store.base_inv is not None: st['session'] = (self.store.gain(self.value), time.time() - self.store.start)

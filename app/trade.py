@@ -45,7 +45,7 @@ def plan(it, stats, info=None):
     """it: from tooltip.Reader. stats: stats.StatIndex. info: the entry of a unique on poe.ninja (its 'mods' are the possible rolls).
     -> dict(rows, need, auto) of the search with the conditions Exiled Exchange 2 starts with, None when the item is not searched for (currency, gems)"""
     global _tiers
-    k, cls, p = it['rarity'], it['cls'], it['props']; cat = CATEGORY.get(cls); uniq = k == 'unique'; known = it['identified']
+    k, cls, p = it['rarity'], it['cls'], it['props']; cat = CATEGORY.get(cls); uniq = k == 'unique'; known = it['identified']; named = known or it.get('guess')          # guess: unidentified, but there is only one unique with this base, or the player has chosen one
     if cls in SOLD:
         a = p.get('area'); t = POINTS.get(it['base']); r = [_exact('area_level', 'area', a if not t else next(x for x in t if a >= x or x == 1), 'misc_filters', top=a if t else None)] if a else []
         if r: r[0]['value'] = a
@@ -75,9 +75,9 @@ def plan(it, stats, info=None):
     if not uniq and not it.get('mirrored'): misc['mirrored'] = False
     if not uniq and not it.get('sanctified') and (not it['corrupted'] or jewel or cls == 'Map'): misc['sanctified'] = False
     rarity = 'magic' if jewel or exact and k == 'magic' and cls not in ('Map', 'TowerAugment', 'Flask', 'Charm') else 'normal' if k == 'normal' else 'nonunique'
-    if uniq: rarity = None if known and it['name'] else 'unique'                    # EE2 also finds rare ones here
+    if uniq: rarity = None if named and it['name'] else 'unique'                    # EE2 also finds rare ones here
     never = stats.ids(rules.CANNON, 'implicit') if cls == 'Crossbow' and it['base'] != 'Trarthan Cannon' else []
-    return dict(name=it['name'] if uniq and known else None, base=it['base'], sure=not uniq or not known or it['base'] in bases, cat=cat, unique=uniq, rarity=rarity, rows=rows, flags=flags, need=need, auto=True, own=own, misc=misc, never=never)
+    return dict(name=it['name'] if uniq and named else None, base=it['base'], sure=not uniq or not named or it['base'] in bases, cat=cat, unique=uniq, rarity=rarity, rows=rows, flags=flags, need=need, auto=True, own=own, misc=misc, never=never)
 
 
 def query(s, status='securable'):

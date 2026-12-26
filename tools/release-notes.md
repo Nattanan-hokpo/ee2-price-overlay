@@ -1,4 +1,9 @@
-**ติดตั้ง:** โหลด `EE2-Price-Overlay-Setup-1.6.1.exe` แล้วเปิด (ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ และไม่ต้องมี Exiled Exchange 2) ถ้ามีรุ่นเก่าอยู่ ติดตั้งทับได้เลย การตั้งค่าและข้อมูลคลังยังอยู่
+**ติดตั้ง:** โหลด `EE2-Price-Overlay-Setup-1.7.0.exe` แล้วเปิด (ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ และไม่ต้องมี Exiled Exchange 2) ถ้ามีรุ่นเก่าอยู่ ติดตั้งทับได้เลย การตั้งค่าและข้อมูลคลังยังอยู่
+
+ใหม่ใน 1.7: ของที่ยังไม่ตรวจสอบบนพื้น
+- แก้การชี้ของบนพื้นแล้วราคาไม่ขึ้น การ์ดจะขึ้นเหนือกล่องคำอธิบายทางขวาของจอ ไม่บังกลางจอ
+- ยูนีคที่ยังไม่ตรวจสอบ: ถ้าเป็นได้ชิ้นเดียวการ์ดจะบอกชื่อและราคาเลย ถ้าเป็นได้หลายชิ้นจะมีรายชื่อพร้อมราคาให้กดเลือก
+- ยูนีคที่ยังไม่ตรวจสอบบนพื้นมีป้ายราคาข้างชื่อแล้ว ถ้าเป็นได้หลายชิ้นจะขึ้นราคาต่ำสุดถึงสูงสุด
 
 ใหม่ใน 1.6: เช็กราคาตอนชี้ไอเทม ใช้เงื่อนไขแบบเดียวกับ Exiled Exchange 2
 - รวมต้านทาน พลังชีวิต ค่าสถานะ และความเร็วเดินจากทุกบรรทัดก่อนค้น
@@ -16,6 +21,8 @@
 ไฟล์ไม่มีลายเซ็นผู้เผยแพร่ Windows อาจเตือน และเครื่องที่เปิดกฎป้องกัน ransomware ขั้นสูงของ Defender จะบล็อก (Access is denied)
 
 ---
+**New in 1.7:** unidentified items on the ground. Pointing at an item on the ground did not bring up the price check; now the card stands above the description at the right edge, out of the way. An unidentified unique is named when it can only be one, else the card lists what it can be with prices, and a click chooses. Unidentified uniques on the ground have a price tag as well, from the lowest to the highest price when there are several.
+
 **New in 1.6:** the price check on the item under the mouse starts with the same conditions as Exiled Exchange 2. Resistances, life, attributes and movement speed are added up over all lines; defences and DPS count as with 20% quality; each minimum is 10% below the value but never below the worst roll of its tier. Tower shields are no longer searched among all shields, and all tablets and waystones are recognised in the Thai game. Conditions that hardly ever matter are behind a "N more" button. 1.6.1: runes in a unique no longer count as a condition.
 
 Different from Exiled Exchange 2: the number of rune sockets cannot be read from the picture, the tier can be off a little when two modifiers share one line, and where Exiled Exchange 2 switches nothing on (jewels, wands) the modifiers of the item are switched on here.

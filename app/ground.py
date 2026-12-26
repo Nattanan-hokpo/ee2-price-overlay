@@ -85,8 +85,14 @@ def find_boxes(img, tol=3, mask=None):
     return out
 
 
+def unique(c):
+    """Is this the label of a unique? Its text, border or background is the orange of uniques; the filters show the dearest in red on white. c: picture of the label"""
+    c = c[2:-2, 2:-2].reshape(-1, 3).astype(np.float32); m = c.max(1); r, g, b = c[:, 2], c[:, 1], c[:, 0]
+    orange = (m > 120) & (np.abs(g - .51 * r) < .1 * r) & (np.abs(b - .2 * r) < .12 * r); return bool(orange.mean() > .035 or (c.min(1) > 225).mean() > .5 and ((r > 200) & (g < 90) & (b < 90)).mean() > .02)
+
+
 class Ground:
-    COUNT = r'^\s*(\d[\d,.]*)\s*[xX×]\s*(.+)$'
+    COUNT = r'^\s*(\d[\d,.]*)\s*[xX×]\s*(.+)$'; FINE = re.compile(r'^\W*Superior\s+(?=\w)')          # FINE: stands before the name of an unidentified item with quality
 
     def __init__(self, ocr, index):
         self.ocr, self.index, self.known, self.fresh = ocr, index, [], []
@@ -120,10 +126,10 @@ class Ground:
         new = sorted(new, key=lambda q: q[3] is not None and not q[3][2])[:limit]
         if new:
             for (b, s, c, old), (t, cf) in zip(new, self.ocr.read([self._prep(q[2]) for q in new], 4)):
-                t = t.strip(); m = re.match(self.COUNT, t); n = int(re.sub(r'\D', '', m.group(1))) if m else 1
+                t = self.FINE.sub('', t.strip()); m = re.match(self.COUNT, t); n = int(re.sub(r'\D', '', m.group(1))) if m else 1
                 name = self.index.find(m.group(2) if m else t) if cf > .5 else None
                 if not name and cf > .4 and len(re.findall(r'[A-Za-z]', t)) > 5:      # nearly a name: read it once more in the original colours
-                    t2 = self.ocr.read([cv2.copyMakeBorder(cv2.resize(c, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC), 2, 2, 4, 4, cv2.BORDER_REPLICATE)], 1)[0][0].strip()
+                    t2 = self.ocr.read([cv2.copyMakeBorder(cv2.resize(c, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC), 2, 2, 4, 4, cv2.BORDER_REPLICATE)], 1)[0][0].strip(); t2 = self.FINE.sub('', t2)
                     m = re.match(self.COUNT, t2); n = int(re.sub(r'\D', '', m.group(1))) if m else 1; name = self.index.find(m.group(2) if m else t2); t += ' | ' + t2
                 if name: res.append(dict(name=name, n=n, x=b[0], y=b[1], w=b[2], h=b[3]))
                 if old and not old[2] and not name: old[4] += 1; old[5] = now + min(30, .3 * 2 ** old[4]); continue        # behind a health bar, in an explosion: soon again, then less often

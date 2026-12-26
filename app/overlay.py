@@ -76,7 +76,7 @@ class Guard(QTimer):
 class Tags(Glass):
     """The prices next to the labels on the ground. Moves them for every picture on the screen, with ready-made pictures of the tags."""
     def __init__(self, look, follower, price):
-        """look: the Overlay (fonts, icons, units). price: name -> (value in divine, is it an estimate) or None."""
+        """look: the Overlay (fonts, icons, units). price: name -> (value in divine, is it an estimate, lowest value when it can be several things) or None."""
         super().__init__(); self.look, self.follower, self.price = look, follower, price; self.drawn, self.made, self.key, self.view, self.idle = [], {}, None, None, 0.
         self.eye = QTimer(self); self.eye.setTimerType(Qt.PreciseTimer); self.eye.setInterval(8); self.eye.timeout.connect(self.tick)
 
@@ -95,7 +95,7 @@ class Tags(Glass):
             pic = None
             if v and v[0] * n >= self.look.low():
                 s = self.view[1]; pic = QPixmap(round(260 * s), round(h * s)); pic.fill(Qt.transparent); p = QPainter(pic); p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing); p.scale(s, s)
-                w = self.look.pill(p, 0, 0, h, v[0] * n, 14, v[1]); p.end(); pic = pic.copy(0, 0, round((w + 1) * s), pic.height())
+                w = self.look.pill(p, 0, 0, h, v[0] * n, 14, v[1], low=v[2] if len(v) > 2 else None); p.end(); pic = pic.copy(0, 0, round((w + 1) * s), pic.height())
             if len(self.made) > 300: self.made.clear()
             self.made[k] = pic
         return self.made[k]
@@ -276,11 +276,14 @@ class Overlay(Glass):
     @staticmethod
     def tone(v): return GOLD if v >= 1 else INK if v >= .1 else DIM
 
-    def pill(self, p, x, y, h, v, px, approx=False, centre=None):
-        t, _ = self.money(v); w = QFontMetricsF(self.font(px, True)).horizontalAdvance(('~' if approx else '') + t) + px * 1.25 + 11
+    def pill(self, p, x, y, h, v, px, approx=False, centre=None, low=None):
+        """low: the other end, when it can be anything from low to v"""
+        long = QFontMetricsF(self.font(px, True)).horizontalAdvance; t, _ = self.money(v); w = long(('~' if approx and low is None else '') + t) + px * 1.25 + 11
+        if low is not None: gap = long(' – '); w += gap + long(self.money(low)[0]) + px * 1.25 + 4
         if centre is not None: x = centre - w / 2
         r = QRectF(round(x), round(y), round(w), round(h)); p.setPen(Qt.NoPen); p.setBrush(PILL); p.drawRoundedRect(r, 2, 2)
-        self.price(p, r.right() - 3, r.center().y(), v, px, approx)
+        e = self.price(p, r.right() - 3, r.center().y(), v, px, approx and low is None)
+        if low is not None: self.text(p, e - gap, r.top(), gap + 2, r.height(), ' – ', px, DIM); self.price(p, e - gap, r.center().y(), low, px)
         if v >= .1: p.fillRect(QRectF(r.left(), r.bottom() - 1.5, r.width(), 1.5), GOLD if v >= 1 else INK)
         return w
 

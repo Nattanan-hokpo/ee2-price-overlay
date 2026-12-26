@@ -33,7 +33,7 @@ class Panel(QWidget):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground); self.setAttribute(Qt.WA_ShowWithoutActivating); self.setMouseTracking(True); self.setWindowTitle('EE2 Price Overlay - item')
         self.look, self.market, self.prices, self.cfg = look, market, prices, cfg; self.key = self.it = self.s = self.ans = self.info = None; self.pin = False; self.hits, self.ops, self.under = [], [], None; self.busy = ''
-        self.scale, self.gone, self.near = 1., 0., 1e9; self.later = QTimer(self); self.later.setSingleShot(True); self.later.timeout.connect(self.ask)
+        self.scale, self.gone, self.near = 1., 0., 1e9; self.foot = None; self.later = QTimer(self); self.later.setSingleShot(True); self.later.timeout.connect(self.ask)
         self.eye = QTimer(self); self.eye.setInterval(50); self.eye.timeout.connect(self.watch); self.raised = None; self.away = self.rest = False; self.held = lambda: True; self.front = (0, True, False)
 
     # ---- what is shown -----------------------------------------------------------------------------------------
@@ -50,11 +50,11 @@ class Panel(QWidget):
         self.compose(); self.last = d
         if new or d['view'] != self.view:
             self.view = d['view']; r, s = self.view; self.scale = s; room = (WIDE, self.high + (0 if not d['expect'] or self.ans else 70 if self.s else 220)); x, y = spot(d['tip'], d['cur'], room, r[2] / s, r[3] / s, d['keep']); self.at = (x, y)
-            self.below = y + room[1] / 2 < d['cur'][1] and y + room[1] > 0 and d['expect'] and y + room[1] <= d['cur'][1]          # stands above the mouse: grow upwards
+            self.foot = d['foot'] if d.get('foot') and y + room[1] <= d['foot'] + 6 else None          # stands on the description: grow upwards
         self.fit(); self.eye.start()
 
     def fit(self):
-        r, s = self.view; y = min(self.at[1], r[3] / s - self.high - 6); self.setGeometry(round(r[0] + self.at[0] * s), round(r[1] + max(4, y) * s), round(WIDE * s), round(self.high * s))
+        r, s = self.view; y = self.foot - self.high if self.foot else min(self.at[1], r[3] / s - self.high - 6); self.setGeometry(round(r[0] + self.at[0] * s), round(r[1] + max(4, y) * s), round(WIDE * s), round(self.high * s))
         if not self.isVisible():
             self.show()
             if self.raised: self.raised()
@@ -76,7 +76,7 @@ class Panel(QWidget):
         if self.far() == 0: self.leave()                                       # the card came up under the mouse: it goes when the mouse does
         elif not self.pin: self.shut()
         elif shop and self.isVisible():
-            r, s = self.view; d = self.last; W = r[2] / s; self.at = spot(d['tip'], d['cur'], (WIDE, self.high), W, r[3] / s, (*d['keep'], (W / 2 + PRICE_WINDOW[0], *PRICE_WINDOW[1:]))); self.fit()
+            r, s = self.view; d = self.last; W = r[2] / s; self.foot = None; self.at = spot(d['tip'], d['cur'], (WIDE, self.high), W, r[3] / s, (*d['keep'], (W / 2 + PRICE_WINDOW[0], *PRICE_WINDOW[1:]))); self.fit()
 
     def shut(self):
         self.eye.stop(); self.later.stop(); self.pin = self.away = False; self.key = None; self.market.cancel(); self.hide()
@@ -135,9 +135,9 @@ class Panel(QWidget):
             if r['cur'] in ('divine', 'exalted', 'chaos'): n[r['cur']] = n.get(r['cur'], 0) + 1
         return max(n, key=n.get) if n else None
 
-    def money(self, v):
-        """-> (text, name of the currency)"""
-        ex, ch = (self.prices().rates.get(k) or 0 for k in ('exalted', 'chaos')); u = self.unit() or ('divine' if v >= .5 else 'chaos' if v * ch >= 5 else 'exalted')
+    def money(self, v, own=False):
+        """-> (text, name of the currency). own: in the currency that suits this value, not in that of the offers"""
+        ex, ch = (self.prices().rates.get(k) or 0 for k in ('exalted', 'chaos')); u = not own and self.unit() or ('divine' if v >= .5 else 'chaos' if v * ch >= 5 else 'exalted')
         x = v * dict(divine=1, exalted=ex, chaos=ch)[u]; return (f'{x:,.0f}' if x >= 10 else f'{x:.1f}'.rstrip('0').rstrip('.') if x >= 1 else f'{x:.2g}'), trade.MONEY[u]
 
     def icon(self, name):
@@ -167,6 +167,7 @@ class Panel(QWidget):
         sub = [it['base']] if it['base'] and it['base'] != it['name'] else []
         if self.count > 1: sub.append(T('pieces', self.count))
         if it.get('corrupted'): sub.append(T('corrupted'))
+        if not it.get('identified', True): sub.append(T('unidentified'))
         if sub: say(14, y, w - 28, 16, ' · '.join(sub), 11.5, DIM, elide=True); y += 17
         y += 7; i = self.info; best = trade.worth(a['rows'], self.value) if a and a['rows'] else None
         if best:                                                              # the market first, poe.ninja beside it
@@ -183,7 +184,9 @@ class Panel(QWidget):
             line = self.busy if self.busy and self.busy != '...' else T('trade_busy') if self.busy else ''
             if not line and a: line = (T('found', f'{a["total"]:,}' + ('+' if a['total'] >= 10000 else '')) if a['total'] else T('found_none')) + (' · ' + T('cheapest', '{} {}'.format(*(lambda q: (q[0], {'Divine Orb': 'div', 'Exalted Orb': 'ex', 'Chaos Orb': 'chaos'}.get(q[1], q[1])))(self.money(best[1])))) if best else '')
             if not line: line = T('resting' if self.rest else 'not_yet')
-            say(14, y, w - 28, 17, line, 12, DOWN if a and not a['total'] and not self.busy else DIM, elide=True); y += 22; y = self._rows(o, hit, say, wide, button, y)
+            say(14, y, w - 28, 17, line, 12, DOWN if a and not a['total'] and not self.busy else DIM, elide=True); y += 22
+            if s.get('maybe'): y = self._maybe(o, hit, say, y)
+            y = self._rows(o, hit, say, wide, button, y)
         if a and a['rows'] and s: y = self._offers(o, say, coin, a, y)
         self.high = y + 8
 
@@ -196,6 +199,17 @@ class Panel(QWidget):
             L.text(p, right - 22 - tw - 3, cy - 15, tw + 3, 30, t, 15, INK, True)
             if i and i.get('chg') is not None and abs(i['chg']) >= 1: L.trend(p, right - 22 - tw - 9, cy, i['chg'])
         o.append(draw)
+
+    def _maybe(self, o, hit, say, y):
+        """What an unidentified unique can be, each with its price on poe.ninja."""
+        s, w = self.s, WIDE; say(14, y, w - 28, 17, T('maybe', len(s['maybe'])), 12, INK); y += 19
+        for n, (name, i) in enumerate(s['maybe']):
+            r = QRectF(8, y, w - 16, 21); act = ('pick', n); hit.append((r, act)); on = s['choice'] == n; o.append(lambda p, r=r, act=act, on=on: (on or self.under == act) and p.fillRect(r, LIT if self.under == act else SOFT))
+            say(14, y, w - 130, 21, name, 12.5, GOLD if on else NAME['unique'], elide=True)
+            if i: t, c = self.money(i['value'], True); self._ninja(o, self.look, w - 14, y + 10.5, t, c, None)
+            else: say(w - 120, y, 106, 21, T('unknown_price'), 11.5, DIM, right=True)
+            y += 22
+        return y + 4
 
     def _rows(self, o, hit, say, wide, button, y):
         s, w = self.s, WIDE; o.append(lambda p, y=y: p.fillRect(QRectF(14, y, w - 28, 1), LINE)); y += 7
@@ -321,6 +335,8 @@ class Panel(QWidget):
         elif k == 'step': self.step(act[1], act[2])
         elif k == 'own':                                                     # the number itself: exactly this roll, any value, back to the start
             r = s['rows'][act[1]]; m = 'max' if r['better'] < 0 else 'min'; r[m] = None if r[m] == r['value'] else r['value']; r['changed'] = True; r['on'] = True; self.change()
+        elif k == 'pick':
+            q = s['make'](None if s['choice'] == act[1] else act[1]); self.s, self.it, self.info = q, q['item'], q['info']; self.busy = ''; q['relax'] = True; self.ans = self.market.look(q, self.cfg['trade_status']); self.redo() if self.ans else self.ask()
         elif k == 'all': s['all'] = not s.get('all'); self.redo()
         elif k == 'flag': s['flags'][act[1]]['on'] ^= True; self.change()
         elif k == 'need': s['need'] = max(0, min(trade.able(s), min(s['need'], trade.able(s)) + act[1])); self.change()

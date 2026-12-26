@@ -62,6 +62,14 @@ def load(ee2_dir, lang):
     return old if old.get('stats') else read(BASE)
 
 
+def on_base(table):
+    """-> {base: [names of the uniques with it]}"""
+    out = {}
+    for n, b in table.get('uniques', {}).items():
+        for k in b: out.setdefault(k, []).append(n)
+    return out
+
+
 def plain(s):
     """Text without spaces and signs, numbers as #."""
     s = unicodedata.normalize('NFKC', NUM.sub('#', s)).lower(); return ''.join(c for c in s if c.isalnum() or c in '#%' or unicodedata.category(c) == 'Mn')
