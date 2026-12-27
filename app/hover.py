@@ -146,7 +146,7 @@ class Hover(threading.Thread):
 
             def make(n=None, close=None, it=it, info=d['info']):
                 if n is not None: info = maybe[n][1]; it = dict(it, name=maybe[n][0], guess=True, bases=self.table['uniques'].get(maybe[n][0], []))
-                s = trade.plan(it, self.stats, info, self.cfg.get('as_is', True) if close is None else close); return s and dict(s, fresh=lambda: make(n), loose=lambda: make(n, False), make=make, maybe=maybe, choice=n, item=it, info=info)
+                own = self.cfg.get('as_is', True); s = trade.plan(it, self.stats, info, own if close is None else close, own); return s and dict(s, fresh=lambda: make(n), loose=lambda: make(n, False), make=make, maybe=maybe, choice=n, item=it, info=info)
             if more: d['search'] = make()
             self.log(f'item: {it["rarity"]} {it["name"]} | {it["base"]} | {len(it["mods"])} stats, {sum(m["stat"] is None for m in it["mods"])} unknown, {(time.perf_counter() - t0) * 1e3:.0f} ms')
             odd = [m['text'] for m in it['mods'] if m['stat'] is None]

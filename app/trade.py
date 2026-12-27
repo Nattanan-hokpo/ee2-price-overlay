@@ -41,9 +41,10 @@ _tiers = None
 def _exact(key, label, value, group, on=True, top=None, more=False): return row(key, label, value, on, min=value, max=top, more=more, prop=key, group=group, own=True)
 
 
-def plan(it, stats, info=None, close=False):
+def plan(it, stats, info=None, close=False, every=None):
     """it: from tooltip.Reader. stats: stats.StatIndex. info: the entry of a unique on poe.ninja (its 'mods' are the possible rolls).
     close: at least the values of the item itself, and all of them; else 10% less, as Exiled Exchange 2 does it, and of a jewel's lines a third may be missing.
+    every: all stats that are shown are switched on (as with close), not only those EE2 picks; what the player socketed is not counted.
     -> dict(rows, need, auto) of the search with the conditions Exiled Exchange 2 starts with, None when the item is not searched for (currency, gems)"""
     global _tiers
     k, cls, p = it['rarity'], it['cls'], it['props']; cat = CATEGORY.get(cls); uniq = k == 'unique'; known = it['identified']; named = known and it['name'] != it['base'] or it.get('guess')          # a unique called like its base: only half of the title was read, so the base and its stats have to do. guess: unidentified, but there is only one unique with this base, or the player has chosen one
@@ -66,6 +67,8 @@ def plan(it, stats, info=None, close=False):
     own = not uniq and not exact and cls != 'Charm' and not any(r['on'] and r.get('kind') not in ('enchant', 'skill') for r in rows)
     if own:
         for r in rows: r['on'] |= r.get('kind') in ('pseudo', *rules.EXPLICIT) and not r['more'] and not r.get('dead')
+    if close if every is None else every:
+        for r in rows: r['on'] |= not (r['more'] or r.get('dead') or r.get('group') or r.get('kind') == 'rune')
     on = able(dict(rows=rows)); need = on - on // 3 if own and on > 3 and not close else on; bases = it.get('bases', ()); type_ = exact and (cls != 'Map' or uniq) or cls in ('Charm', 'Relic') or it['base'] == 'Trarthan Cannon'
     flags = [row('base', it['base'], on=type_, own=True)] if it['base'] and not uniq else [row('base', it['base'], on=True, own=True)] if uniq and len(bases) > 1 else []
     jewel = k == 'magic' and cls == 'Jewel'; misc = {}
