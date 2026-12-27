@@ -105,6 +105,8 @@ class Follower(threading.Thread):
                 x, y, w, h = (int(round(i[k])) for k in 'xywh'); near = [q for q in self.tracks if abs(q.at(t)[0] - x) < 14 and abs(q.at(t)[1] - y) < 14]
                 if near:
                     q = near[0]
+                    if (i['name'], i['n']) != q.what and abs(q.w - w) > 6: self.tracks.remove(q); near = []          # only a part of it could be seen before
+                if near:
                     if not q.settled(): q.votes[i['name'], i['n']] += 1
                     continue
                 pic = im[y:y + h, x:x + w]

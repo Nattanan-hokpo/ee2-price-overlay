@@ -8,6 +8,13 @@ CACHE = os.path.join(DATA, 'names.json')
 BASE = os.path.join(APP, 'names_base.json')         # made by tools/make_names.py from EE2 (MIT licence)
 
 
+# Other words for the same omens in the Thai texts of the Foretold Bounties (poe2db, Rite of the Nameless); which of the two the world map shows is not known for all of them
+BOUNTY = {'ลางบอกเหตุ ' + k: 'Omen of ' + v for k, v in {
+    'Divine สุ่มแฝง': 'the Blessed', 'Chance เสี่ยงเคราะห์': 'Chance', 'Vaal พลังมลทิน': 'Corruption', 'Annulment ขจัดขวา': 'Dextral Annulment', 'เอสเซนส์เสริมขวา': 'Dextral Crystallisation', 'Chaos สุ่มขวา': 'Dextral Erasure',
+    'Exalted เสริมขวา': 'Dextral Exaltation', 'Annulment ขจัดสอง': 'Greater Annulment', 'Divine ใส่พิสุทธิ์': 'Sanctification', 'Annulment ขจัดซ้าย': 'Sinistral Annulment', 'เอสเซนส์เสริมซ้าย': 'Sinistral Crystallisation', 'Chaos สุ่มซ้าย': 'Sinistral Erasure',
+    'Exalted เสริมซ้าย': 'Sinistral Exaltation', 'Chaos คัดกรอง': 'Whittling'}.items()}
+
+
 def norm(s):
     s = unicodedata.normalize('NFKC', s).lower().replace('’', "'")
     return ''.join(c for c in s if c.isalnum() or unicodedata.category(c) == 'Mn')

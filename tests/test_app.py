@@ -4,7 +4,7 @@ from unittest import mock
 HOME = os.environ['EE2PO_HOME'] = tempfile.mkdtemp(prefix='ee2po-test-'); os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'app')); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cv2, numpy as np
-import ee2, hover, main, names, overlay, panel, panels, paths, prices, recipes, exchange, rules, stats, store, text, tooltip, trade, update, worker
+import bounty, ee2, hover, main, names, overlay, panel, panels, paths, prices, recipes, exchange, rules, stats, store, text, tooltip, trade, update, worker
 
 VALUE = {'Divine Orb': 1., 'Chaos Orb': .04, 'Exalted Orb': .0034}
 val = lambda d: sum(VALUE[k] * n for k, n in d.items())
@@ -295,7 +295,7 @@ class OfferTest(unittest.TestCase):
     def test_prices_come_and_go(self):
         """Prices while the window is open, also behind a tooltip; nothing is taken for a label on the ground."""
         w = HoverTest().worker(); P = w.scan.panels = panels.Panels(); im = self.scene(P); C = panels.CELL; asked = []; clock = [100.]; w.cfg.update(show_ground=True, show_session=False, show_inventory=True, show_stash=True); w.prices = type('P', (), dict(by_name={'A': dict(value=2.)}))
-        w.ground = type('G', (), dict(read=lambda *a, **k: asked.append(1) or [], fresh=[], index=None)); w.recipes = recipes.Recipes(None); w.pick = None
+        w.ground = type('G', (), dict(read=lambda *a, **k: asked.append(1) or [], fresh=[], index=None)); w.recipes = recipes.Recipes(None); w.bounty = bounty.Bounties(None); w.pick = None
         def grid(img, x0, y0, cols, rows, c):
             c['occ'] = True; return [dict(name='A', n=1, approx=False, x=x0 + a * C, y=y0 + b * C, w=C, h=C) for a, b in ((0, 0), (4, 5), (8, 8), (9, 9)) if img[int(y0 + (b + .5) * C), int(x0 + (a + .5) * C), 0] == 70]
         w.scan.grid = grid; w.scan.occupied = lambda a: a[..., 0].mean() > 40; n = lambda s: s['pick'] and len(s['pick']['items'])
@@ -375,6 +375,14 @@ class FollowTest(unittest.TestCase):
         import follow
         way = lambda i: (i * 8., 0.); f, out = self.play([('Orb of Chance', 200, 400), ('Regal Orb', 420, 380)], way, steps=30); im = np.full((700, 1200, 3), 40, np.uint8); w = self.word('Exalted Orb'); im[500:534, 300:460] = w; t = 100 + 24 / 45
         f.offer(f.view, im, t, [dict(name='Exalted Orb', n=2, x=300, y=500, w=160, h=34), dict(name='Orb of Chance', n=1, x=200 + 24 * 8, y=400, w=160, h=34)]); self.assertEqual(len(f.tracks), 3); self.assertAlmostEqual(f.tracks[2].guess[0], 300 + 5 * 8, delta=1)
+
+    def test_only_a_part_was_seen(self):
+        """A label that comes out from under something else gets the price of what it says now. The same width with another reading changes nothing."""
+        import follow
+        im = np.full((700, 1200, 3), 40, np.uint8); im[500:534, 300:460] = self.word('Chaos Orb 4x'); f = follow.Follower(None, self.fail); at = dict(x=300, y=500, h=34)
+        f.offer(1, im, 1., [dict(at, name='Chaos Orb', n=1, w=100)]); self.assertEqual([q[4:] for q in f.known(1.)], [('Chaos Orb', 1)]); f.offer(1, im, 1.1, [dict(at, name='Regal Orb', n=1, w=100)]); self.assertEqual([q[4:] for q in f.known(1.)], [('Chaos Orb', 1)])
+        for _ in range(3): f.offer(1, im, 1.2, [dict(at, name='Chaos Orb', n=4, w=160)])
+        self.assertEqual([q[2:] for q in f.known(1.2)], [(160, 34, 'Chaos Orb', 4)])
 
     def test_numbers_are_read_three_times(self):
         import follow
@@ -557,8 +565,70 @@ class RecipeTest(unittest.TestCase):
     def test_worker(self):
         """The prices stand at the strips, and these are not read as labels on the ground."""
         w = HoverTest().worker(); w.scan.panels = panels.Panels(); w.cfg.update(show_ground=True, show_session=False, show_inventory=True, show_stash=True); masks = []; w.follow = type('F', (), dict(known=lambda s, t: [], offer=lambda s, v, r, t, l: masks.append(l), clear=lambda s: None))(); w.uniques = {}
-        w.prices = type('P', (), dict(by_name={'Regal Orb': dict(value=1., kind='x')}, on_base={}))(); w.ground = type('G', (), dict(read=lambda s, im, mask=None, sure=(): masks.append(mask) or [], fresh=[], index=None))(); w.recipes = type('R', (), dict(fresh=[], read=lambda s, im, ix: ([dict(name=n, n=2, x=500, y=300, w=90, h=38) for n in ('Regal Orb', 'Mirror')], (190, 294, 512, 50))))()
+        w.prices = type('P', (), dict(by_name={'Regal Orb': dict(value=1., kind='x')}, on_base={}))(); w.ground = type('G', (), dict(read=lambda s, im, mask=None, sure=(): masks.append(mask) or [], fresh=[], index=None))(); w.bounty = type('B', (), dict(fresh=[], read=lambda s, im, ix: []))(); w.recipes = type('R', (), dict(fresh=[], read=lambda s, im, ix: ([dict(name=n, n=2, x=500, y=300, w=90, h=38) for n in ('Regal Orb', 'Mirror')], (190, 294, 512, 50))))()
         st = w.look(np.zeros((1080, 1920, 3), np.uint8), (5, 5)); self.assertEqual([i['name'] for i in st['ground']], ['Regal Orb']); self.assertEqual((masks[0][270, 400], masks[0][100, 400], len(masks[1])), (0, 1, 1))
+
+
+class BountyTest(unittest.TestCase):
+    NAMES = ['Chaos Orb', 'Greater Chaos Orb', 'Divine Orb', 'Omen of Amelioration']
+
+    def label(self, im, x, y, name, after='', before='', words='Foretold Bounty', ink=(255, 170, 170)):
+        """-> the right edge. A black label with the words, a picture and the name; the words and the name are underlined."""
+        def text(t, x, line=True):
+            w = cv2.getTextSize(t, cv2.FONT_HERSHEY_SIMPLEX, .42, 1)[0][0]; cv2.putText(im, t, (x, y + 16), cv2.FONT_HERSHEY_SIMPLEX, .42, ink, 1, cv2.LINE_AA)
+            if line: im[y + 20, x:x + w] = (180, 143, 143); im[y + 21, x:x + w] = (30, 5, 5)
+            return x + w
+        size = lambda t: cv2.getTextSize(t, cv2.FONT_HERSHEY_SIMPLEX, .42, 1)[0][0] if t else 0; e = x + 3 + size(words) + 28 + size(name) + (size(before) + 6 if before else 0) + (size(after) + 5 if after else 0) + 4
+        im[y:y + 26, x:e] = (10, 4, 3); a = text(words, x + 3); cv2.putText(im, ':', (a, y + 16), cv2.FONT_HERSHEY_SIMPLEX, .42, ink, 1, cv2.LINE_AA); a += 6
+        if before: a = text(before, a, False) + 6
+        cv2.circle(im, (a + 10, y + 12), 9, (90, 150, 170), -1); a = text(name, a + 22)
+        if after: text(after, a + 5, False)
+        return e
+
+    def scene(self, *labels, back=60):
+        im = np.full((1080, 1920, 3), back, np.uint8); im[...] = np.random.default_rng(3).integers(back // 2, back + 1, (1080, 1920, 1)); self.right = [self.label(im, *q[:3], **q[3]) for q in labels]; return im
+
+    def setUp(self): self.ix = names.NameIndex({}, self.NAMES)
+
+    def test_read(self):
+        """The count behind the name, in front of the picture, or none; on dark and bright scenery. Known at the second look and after a restart, without reading."""
+        from ocr import Ocr
+        o = Ocr(); f = os.path.join(HOME, 'bounty.npz'); want = [('Chaos Orb', 4), ('Chaos Orb', 8), ('Divine Orb', 2), ('Omen of Amelioration', 1)]; at = (620, 490, 'Chaos Orb', dict(after='4 x')), (840, 260, 'Chaos Orb', dict(after='8 x')), (300, 700, 'Divine Orb', dict(before='2')), (760, 560, 'Omen of Amelioration', {})
+        for back in (12, 60, 220):
+            b = bounty.Bounties(o); im = self.scene(*at, back=back); [b.read(im, self.ix) for _ in range(2)]; got = b.read(im, self.ix); self.assertEqual(sorted((i['name'], i['n']) for i in got), want, (back, b.fresh))
+            for i in got: q = min(range(4), key=lambda k: abs(at[k][1] - i['y'])); self.assertTrue(abs(i['x'] - at[q][0]) < 4 and abs(i['y'] - at[q][1]) < 3 and abs(i['x'] + i['w'] - self.right[q]) < 6 and i['h'] == 26, (i, at[q], self.right[q]))
+        b = bounty.Bounties(o, f, 'th'); im = self.scene(*at); [b.read(im, self.ix) for _ in range(3)]; b.save(); moved = self.scene(*((x + 31, y + 17, n, k) for x, y, n, k in at)); self.assertEqual(sorted((i['name'], i['n']) for i in bounty.Bounties(None, f, 'th').read(moved, self.ix)), want); os.remove(f)
+
+    def test_others(self):
+        """No other pair of underlined words, no plain picture, and nothing whose end cannot be seen: it could be the beginning of a longer name."""
+        said = []; o = type('O', (), dict(read=lambda s, p, n=8, d=False: said.append(len(p)) or [('Ritual Altars', .9)] * len(p)))(); r = lambda *l: bounty.Bounties(o).read(self.scene(*l), self.ix)
+        for im in (np.zeros((1080, 1920, 3), np.uint8), np.full((1080, 1920, 3), 200, np.uint8), np.random.default_rng(1).integers(0, 255, (1080, 1920, 3), np.uint8)): self.assertEqual(bounty.Bounties(None).read(im, self.ix), [])
+        self.assertEqual(r((500, 300, 'Chaos Orb', dict(after='4 x', words='Foretold Change'))), []); self.assertEqual(said, [1, 1]);          # its name and count are not even read
+        self.assertEqual(len(bounty.labels(self.scene((500, 300, 'Chaos Orb', {}))))  , 1)
+        e = self.right[0]; self.assertEqual(bounty.labels(self.scene((1920 - (e - 500) + 2, 300, 'Chaos Orb', {}))), [])          # goes on beyond the picture
+        L = bounty.labels(self.scene((500, 300, 'Greater Chaos Orb', dict(after='4 x')), (660, 310, 'Divine Orb', {}))); self.assertEqual([q[0] for q in L], [330])          # the second lies over the first
+
+    def test_unsure(self):
+        """A count needs two readings that agree, else there is no price: that of one piece would be wrong."""
+        im = self.scene((500, 300, 'Chaos Orb', dict(after='4 x')))
+        def got(a, b, n):
+            def read(s, p, batch=8, digits=False):
+                if digits: return [(n, .9)] * len(p)
+                s.k = getattr(s, 'k', 0) + 1; return [('Foretold Bounty' if q.shape[1] > 100 else 'Chaos Orb' if q.shape[1] > 60 else a if s.k % 2 else b, .9) for q in p]
+            return [i['n'] for i in bounty.Bounties(type('O', (), dict(read=read))()).read(im, self.ix)]
+        for a, b, n, want in (('4 x', '4 x', '4', [4]), ('4 x', 'A x', '4', [4]), ('4 x', '4 x', '1', [4]), ('4 x', '1 x', '7', []), ('4 x', 'x', '', []), ('x', 'x', '', [])): self.assertEqual(got(a, b, n), want, (a, b, n))
+
+    def test_names(self):
+        """Every omen has the other name of the Thai bounty texts too, and both words for left and right are kept apart."""
+        ix = names.NameIndex(names.BOUNTY, set(names.BOUNTY.values())); self.assertEqual(len(set(names.BOUNTY.values())), 14)
+        for k, v in names.BOUNTY.items(): self.assertEqual(ix.find(k), v)
+
+    def test_worker(self):
+        """The price of the whole stack beside the label, which is not read as a label on the ground as well."""
+        w = HoverTest().worker(); w.scan.panels = panels.Panels(); w.cfg.update(show_ground=True, show_session=False, show_inventory=True, show_stash=True); seen = []; w.follow = type('F', (), dict(known=lambda s, t: [], offer=lambda s, v, r, t, l: seen.append(l), clear=lambda s: None))(); w.uniques = {}
+        w.prices = type('P', (), dict(by_name={'Chaos Orb': dict(value=1., kind='x')}, on_base={}))(); w.ground = type('G', (), dict(read=lambda s, im, mask=None, sure=(): seen.append(mask) or [], fresh=[], index=None))(); w.recipes = type('R', (), dict(fresh=[], read=lambda s, im, ix: ([], None)))()
+        w.bounty = type('B', (), dict(fresh=[], read=lambda s, im, ix: [dict(name=n, n=4, x=500, y=y, w=190, h=26) for n, y in (('Chaos Orb', 300), ('Mirror', 400))]))(); st = w.look(np.zeros((1080, 1920, 3), np.uint8), (5, 5))
+        self.assertEqual([(i['name'], i['n']) for i in st['ground']], [('Chaos Orb', 4)]); self.assertEqual((seen[0][270, 600], seen[0][370, 600], seen[0][330, 600], [i['n'] for i in seen[1]]), (0, 0, 1, [4]))
 
 
 class BookTest(unittest.TestCase):
@@ -629,7 +699,7 @@ class ExchangeTest(unittest.TestCase):
     def test_worker(self):
         """The price of one piece on each icon, and no reading of ground labels while the window is open."""
         w = HoverTest().worker(); w.scan.panels = panels.Panels(); w.cfg.update(show_ground=True, show_session=False, show_inventory=True, show_stash=True); w.follow = type('F', (), dict(known=lambda s, t: [], offer=lambda s, *a: None, clear=lambda s: None))(); w.uniques = {}; asked = []
-        w.prices = type('P', (), dict(by_name={'Regal Orb': dict(value=1., kind='x')}, on_base={}))(); w.ground = type('G', (), dict(read=lambda *a, **k: asked.append(1) or [], fresh=[], index=None))(); w.recipes = recipes.Recipes(None)
+        w.prices = type('P', (), dict(by_name={'Regal Orb': dict(value=1., kind='x')}, on_base={}))(); w.ground = type('G', (), dict(read=lambda *a, **k: asked.append(1) or [], fresh=[], index=None))(); w.recipes = recipes.Recipes(None); w.bounty = bounty.Bounties(None)
         w.exchange = type('E', (), dict(fresh=['a'], moved=False, left=3, read=lambda s, im, at, ix: [dict(name=n, x=405, y=300, w=39, h=38) for n in ('Regal Orb', 'Cryptic Key')]))(); im = np.zeros((1080, 1920, 3), np.uint8)
         st = w.look(im, (5, 5)); self.assertEqual([(i['name'], i['value'], i['named']) for i in st['pick']['items']], [('Regal Orb', 1., True)]); self.assertEqual((asked, w.rush, w.exchange.fresh), ([], True, []))
         w.cfg['show_offer'] = False; self.assertIsNone(w.look(im, (5, 5))['pick']); w.exchange.read = lambda *a: None; w.look(im, (5, 5)); self.assertEqual((asked, w.rush), ([1], False))

@@ -1,4 +1,9 @@
-**ติดตั้ง:** โหลด `EE2-Price-Overlay-Setup-1.11.2.exe` แล้วเปิด (ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ และไม่ต้องมี Exiled Exchange 2) ถ้ามีรุ่นเก่าอยู่ ติดตั้งทับได้เลย การตั้งค่าและข้อมูลคลังยังอยู่
+**ติดตั้ง:** โหลด `EE2-Price-Overlay-Setup-1.12.0.exe` แล้วเปิด (ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ และไม่ต้องมี Exiled Exchange 2) ถ้ามีรุ่นเก่าอยู่ ติดตั้งทับได้เลย การตั้งค่าและข้อมูลคลังยังอยู่
+
+ใหม่ใน 1.12: ราคาบนแผนที่โลก
+- ตอนเลือกแผนที่ให้พิธีกรรมต่อกัน (Rite of the Nameless) ป้าย "รางวัลที่ทำนายไว้" มีราคาอยู่ข้างๆ คูณจำนวนให้แล้ว เช่น Chaos Orb 4 ชิ้น คือราคารวม 4 ชิ้น
+- เลื่อนแผนที่แล้วราคาเลื่อนตาม ถ้าอ่านจำนวนไม่แน่ใจจะไม่ขึ้นราคา ดีกว่าแสดงผิด
+- ทดสอบกับภาพจากเกมภาษาไทย ภาษาอังกฤษยังไม่เคยลองกับเกมจริง
 
 แก้ใน 1.11.2: ราคาเพี้ยนของชิ้นที่แทบไม่มีคนแลก
 - Regal Shard เคยขึ้นชิ้นละ 168 Ex เพราะ poe.ninja ใช้ราคาจากการแลกแปลกๆ ครั้งเดียว ตอนนี้เศษที่ราคาเชื่อไม่ได้คิดจากก้อนเต็มหาร 10
@@ -32,6 +37,8 @@
 ไฟล์ไม่มีลายเซ็นผู้เผยแพร่ Windows อาจเตือน และเครื่องที่เปิดกฎป้องกัน ransomware ขั้นสูงของ Defender จะบล็อก (Access is denied)
 
 ---
+**New in 1.12:** prices on the world map. While you choose the maps of a Rite of the Nameless, every Foretold Bounty has its price beside it, for the whole stack (4 Chaos Orbs = the price of four), and it moves with the map. A count that cannot be read for certain gets no price. Tried with pictures of the Thai game; the English one has not been tried in the real game.
+
 **Fixed in 1.11.2:** wrong prices of things that hardly anybody trades. One odd trade on poe.ninja made a Regal Shard worth 168 Exalted Orbs. A shard whose own price says nothing now counts as a tenth of its orb, other thinly traded things get the middle of their last four days, with a ~ in front, and what was traded only on a day or two and in small numbers has no price.
 
 **Fixed in 1.11.1:** in the list of rune combinations, the first row often had no price when it was two lines high (six runes or more). A price is always that of the whole stack: "2x" is counted twice.

@@ -3,6 +3,7 @@ import os, threading, time, traceback
 import numpy as np, cv2
 from ctypes import wintypes as W
 import names, stats, win
+from bounty import Bounties
 from follow import Camera, Follower
 from ground import Ground, unique
 from ocr import Ocr
@@ -90,11 +91,11 @@ class Worker(threading.Thread):
         if not m or m[0] is not p or m[1] <= self.book_version or self.tip and self.book_version >= 0: return          # a description hides slots: these could not be read again now
         self.made = None; old = getattr(self, 'ground', None); self.scan.book, index, self.book_version = m[2], m[3], m[1]
         self.ground = Ground(self.ocr, index); self.ground.known = [k for k in old.known if k[2]] if old else []; lang = self.cfg['language']
-        self.recipes = getattr(self, 'recipes', None) or Recipes(self.ocr, os.path.join(DATA, 'rows.npz'), lang); self.exchange = getattr(self, 'exchange', None) or Exchange(self.ocr, os.path.join(DATA, 'words.npz'), lang); self.caches, self.inv_cache = {}, {}
+        self.recipes = getattr(self, 'recipes', None) or Recipes(self.ocr, os.path.join(DATA, 'rows.npz'), lang); self.exchange = getattr(self, 'exchange', None) or Exchange(self.ocr, os.path.join(DATA, 'words.npz'), lang); self.bounty = getattr(self, 'bounty', None) or Bounties(self.ocr, os.path.join(DATA, 'bounty.npz'), lang); self.caches, self.inv_cache = {}, {}
         self.store.note(self.value); self.log(f'book ready: {self.scan.book.one.K} icons')
 
     def _make(self, p, v):
-        try: self.made = (p, v, Book(p, p.decoys(self.icon_names)), names.NameIndex(self.names, p.by_name))
+        try: self.made = (p, v, Book(p, p.decoys(self.icon_names)), names.NameIndex({**names.BOUNTY, **self.names}, p.by_name))
         except Exception:
             if self.book_version < 0: raise
             self.log(traceback.format_exc())          # the old ones stay until the next prices
@@ -141,7 +142,7 @@ class Worker(threading.Thread):
         if time.time() - self.saved > 10: self.store.save(); self._words(); self.saved = time.time()
 
     def _words(self):
-        for x in (self.exchange, getattr(self, 'recipes', None)):
+        for x in (self.exchange, getattr(self, 'recipes', None), getattr(self, 'bounty', None)):
             try: x and x.save()
             except Exception as e: self.log(f'names not saved: {e!r}')
 
@@ -179,13 +180,16 @@ class Worker(threading.Thread):
         if swap is not None: self.follow.clear()
         elif self.cfg['show_ground'] and not (so and io) and not self.tip and not self.pick:              # the words of a tooltip are no labels
             x0, x1, y0, y1 = 668 if so else 0, W - 665 if io else W, 40, 880; raw, t, s, view = src or (img, 0., 1., (0, (0, 0, W, H))); sure = [(q[0] / s - x0, q[1] / s - y0, q[2] / s, q[3] / s, *q[4:]) for q in self.follow.known(t)]
-            combos, at = self.recipes.read(img, self.ground.index); mask = None
-            if at: mask = np.ones(img.shape[:2], np.uint8); mask[max(0, at[1]):at[1] + at[3], max(0, at[0]):at[0] + at[2]] = 0; mask = mask[y0:y1, x0:x1]          # its strips are no labels
+            combos, at = self.recipes.read(img, self.ground.index); bounties = self.bounty.read(img, self.ground.index); mask = None; done = [at] * bool(at) + [[i[k] for k in 'xywh'] for i in bounties]
+            if done:
+                mask = np.ones(img.shape[:2], np.uint8)
+                for x, y, w, h in done: mask[max(0, y):y + h, max(0, x):x + w] = 0          # strips of paper and bounties on the world map are no labels on the ground
+                mask = mask[y0:y1, x0:x1]
             res = [dict(i, x=i['x'] + x0, y=i['y'] + y0) for i in self.ground.read(img[y0:y1, x0:x1], mask, sure=sure)] if x1 - x0 > 60 else []
-            self.ground.fresh += ['combination: ' + q for q in self.recipes.fresh]; self.recipes.fresh = []
+            self.ground.fresh += ['combination: ' + q for q in self.recipes.fresh] + ['bounty: ' + q for q in self.bounty.fresh]; self.recipes.fresh = []; self.bounty.fresh = []
             for q in self.ground.fresh:
                 if q not in self.logged and len(self.logged) < 3000: self.logged.add(q); self.log('label: ' + q)
-            self.ground.fresh = []; st['ground'] = [i for i in (self._label(img, i) for i in res) if i] + [i for i in combos if i['name'] in self.prices.by_name]
+            self.ground.fresh = []; st['ground'] = [i for i in (self._label(img, i) for i in res) if i] + [i for i in combos + bounties if i['name'] in self.prices.by_name]
             self.follow.offer(view, raw, t, [dict(i, x=i['x'] * s, y=i['y'] * s, w=i['w'] * s, h=i['h'] * s) for i in st['ground']])
         elif not self.cfg['show_ground'] or so and io or self.pick: self.follow.clear()
         if self.cfg['show_session'] and self.store.base_inv is not None: st['session'] = (self.store.gain(self.value), time.time() - self.store.start)

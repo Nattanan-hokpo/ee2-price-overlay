@@ -40,6 +40,7 @@ py -3.12 -m venv .venv
 | `app/prices.py` | poe.ninja prices and pictures (only changed lists are sent again) |
 | `app/scan.py`, `icons.py`, `glyphs.py`, `panels.py` | stash and inventory: slots, icons, counts, tiers |
 | `app/ground.py`, `ocr.py`, `names.py` | labels on the ground: finding and reading them |
+| `app/recipes.py`, `exchange.py`, `bounty.py` | rune combinations, currency exchange, Foretold Bounties on the world map: names are read once, then known by their picture |
 | `app/follow.py`, `wgc.py` | keeps the prices beside moving labels: fast screen pictures and label tracking |
 | `app/hover.py`, `tooltip.py`, `stats.py` | the item under the mouse: finds its description, reads it, matches the stats of the trade site |
 | `app/rules.py` | which conditions a price check starts with: the same as in Exiled Exchange 2 |
