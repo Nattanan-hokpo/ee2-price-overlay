@@ -14,7 +14,7 @@ KINDS = ('explicit', 'implicit', 'fractured', 'enchant', 'rune', 'desecrated', '
 
 def build(files):
     """files: {'data/th/stats.ndjson': text, ...} -> the compact table"""
-    stats, at, lang, bases, uniq, fixed = [], {}, {}, {}, {}, {}
+    stats, at, lang, bases, uniq, fixed, shown = [], {}, {}, {}, {}, {}, {}
     rows = lambda s: (json.loads(l) for l in s.splitlines() if l.strip())
     for path in sorted(files):
         l, name = path.split('/')[1:]
@@ -22,7 +22,9 @@ def build(files):
             for o in rows(files[path]):
                 r = o.get('refName')
                 if not r: continue
-                if o.get('namespace') == 'UNIQUE' and o.get('unique'): uniq.setdefault(r, []); uniq[r] += [b for b in [o['unique'].get('base')] if b and b not in uniq[r]]; fixed.update({r: o['unique']['fixedStats']} if o['unique'].get('fixedStats') else {})
+                if o.get('namespace') == 'UNIQUE' and o.get('unique'):
+                    if l == 'en': shown[r] = o.get('name') or r
+                    r = shown.get(r, r); uniq.setdefault(r, []); uniq[r] += [b for b in [o['unique'].get('base')] if b and b not in uniq[r]]; fixed.update({r: o['unique']['fixedStats']} if o['unique'].get('fixedStats') else {})
                 elif o.get('namespace') == 'ITEM' and o.get('craftable') and not r.startswith('[DNT'): bases[r] = o['craftable']['category']
             continue
         out = lang.setdefault(l, [])
@@ -52,7 +54,7 @@ def load(ee2_dir, lang):
             with gzip.open(p, 'rt', encoding='utf-8') as f: return json.load(f)
         except (OSError, ValueError, EOFError): return {}
     try:
-        stamp = f'{os.path.getmtime(asar):.0f}:4'; old = read(CACHE)
+        stamp = f'{os.path.getmtime(asar):.0f}:5'; old = read(CACHE)
         if old.get('stamp') == stamp: return old
         d = build(_asar_read(asar, [f'data/{l}/{n}.ndjson' for l in ('en', 'th') for n in ('stats', 'items')])); d['stamp'] = stamp
         if len(d['stats']) > 1000 and len(d['lang'].get(lang, ())) > 1000 and len(d['bases']) > 300:

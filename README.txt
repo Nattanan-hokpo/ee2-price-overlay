@@ -40,7 +40,10 @@ EE2 Price Overlay
   ของที่มีราคากลางอย่าง currency จะขึ้นราคาจาก poe.ninja ทั้งต่อชิ้นและทั้งกอง
   - คลิกที่บรรทัด = เปิดหรือปิดเงื่อนไขนั้น
   - ปุ่ม - + หรือล้อเมาส์ = ปรับค่าที่ต้องการ คลิกที่ตัวเลข = เท่าของชิ้นนี้พอดี หรือค่าใดก็ได้
-  - "ต้องตรงอย่างน้อย" = ไม่ต้องตรงทุกข้อก็ได้ ถ้าหาไม่เจอโปรแกรมจะลดข้อให้เองในการค้นครั้งแรก
+  - ค้นด้วยค่าจริงบนไอเทม (เท่านี้ขึ้นไป) ทุกข้อที่ติ๊กต้องตรง ไม่ลดเกณฑ์ให้เอง
+    ถ้าเจอน้อยกว่า 3 ชิ้น จะมีปุ่ม "ลดเกณฑ์" ให้กดค้นแบบ Exiled Exchange 2 (ลดค่าลง 10% และถ้ายังไม่เจอจะลดจำนวนข้อ)
+    อยากให้ค้นแบบนั้นทุกครั้ง เอาเครื่องหมายหน้า "ค้นด้วยค่าจริงของไอเทม ไม่ลดเกณฑ์" ในเมนูตั้งค่าการเช็กราคาออก
+  - "ต้องตรงอย่างน้อย" = ไม่ต้องตรงทุกข้อก็ได้ กด - เพื่อลดจำนวนข้อ
   - ขีดใต้ตัวเลขของ unique บอกว่าค่านี้ดีแค่ไหนเมื่อเทียบกับที่เป็นไปได้
   - คลิกในเกมเมื่อไร การ์ดจะหลบให้ทันที และไม่ขึ้นตอนเปิดหน้าต่างขายให้ NPC หรือหน้าต่างตั้งราคาขาย
   - ในหน้าบรรณาการ ชี้รางวัลค้างไว้ การ์ดเช็กราคาจะขึ้นข้างหน้าต่าง ไม่ทับช่องของ ส่วนในร้าน NPC มีแค่ป้ายราคาบนของ
@@ -109,7 +112,10 @@ Price check
   poe.ninja price, each and for the whole stack.
   - Click a line to switch that condition on or off.
   - "-", "+" or the mouse wheel change the value; a click on the number means exactly this roll, or any.
-  - "At least" lets some conditions fail. The first search lowers it by itself when nothing is found.
+  - The search asks for the values of the item itself or better, and all conditions that are on have to match.
+    With fewer than 3 results there is a button "Ask for less": it searches the way Exiled Exchange 2 does (10% lower, and for
+    fewer conditions when there is still nothing). To always search like that, switch off "Search with the values of the item itself" in the menu.
+  - "At least" lets some conditions fail.
   - The bar under a unique's stat shows how good the roll is.
   - In the rewards of a ritual the card stands beside the window. In the shop of an NPC there are only the tags on the items.
   - The card goes away as soon as you click in the game, and stays away while you sell to an NPC or

@@ -38,7 +38,9 @@ def _bar(img, cx, y0, y1, least=38, most=1000):
 
 def colour(img, b):
     """Colour of the letters in a box."""
-    c = img[b[1]:b[3], b[0]:b[2]].reshape(-1, 3); v = c.max(1); return np.median(c[v >= np.percentile(v, 93)], 0)[::-1]
+    c = img[b[1]:b[3], b[0]:b[2]].reshape(-1, 3)
+    if not len(c): return np.zeros(3)                                              # at the edge of the screen
+    v = c.max(1); return np.median(c[v >= np.percentile(v, 93)], 0)[::-1]
 
 
 def rarity(rgb):

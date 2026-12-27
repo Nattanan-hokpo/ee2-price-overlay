@@ -144,9 +144,9 @@ class Hover(threading.Thread):
             maybe = self.maybe(it) if it['rarity'] == 'unique' and not it['identified'] else []
             if len(maybe) == 1: it.update(name=maybe[0][0], guess=True, bases=self.table['uniques'].get(maybe[0][0], [])); d['info'] = maybe[0][1]; maybe = []
 
-            def make(n=None, it=it, info=d['info']):
+            def make(n=None, close=None, it=it, info=d['info']):
                 if n is not None: info = maybe[n][1]; it = dict(it, name=maybe[n][0], guess=True, bases=self.table['uniques'].get(maybe[n][0], []))
-                s = trade.plan(it, self.stats, info); return s and dict(s, fresh=lambda: make(n), make=make, maybe=maybe, choice=n, item=it, info=info)
+                s = trade.plan(it, self.stats, info, self.cfg.get('as_is', True) if close is None else close); return s and dict(s, fresh=lambda: make(n), loose=lambda: make(n, False), make=make, maybe=maybe, choice=n, item=it, info=info)
             if more: d['search'] = make()
             self.log(f'item: {it["rarity"]} {it["name"]} | {it["base"]} | {len(it["mods"])} stats, {sum(m["stat"] is None for m in it["mods"])} unknown, {(time.perf_counter() - t0) * 1e3:.0f} ms')
             odd = [m['text'] for m in it['mods'] if m['stat'] is None]

@@ -884,6 +884,26 @@ class TradeTest(unittest.TestCase):
         self.assertNotIn('name', q); self.assertEqual(q['filters']['type_filters']['filters'], dict(category=dict(option='armour.gloves'), rarity=dict(option='nonunique'))); self.assertIn('es', q['filters']['equipment_filters']['filters']); self.assertFalse('m0' in r or 'm1' in r)          # counted in the total
         self.assertIsNone(trade.plan(self.item('currency', cls='Currency'), self.i))
 
+    def test_as_it_is(self):
+        """With the values of the item itself: nothing 10% lower, every condition counts, and nobody asks for less unless the player wants it."""
+        info = dict(mods={stats.plain('#% to Fire Resistance'): [20, 40], stats.plain('#% to Cold Resistance'): [20, 20]}); r = {x['ref']: x for x in trade.plan(self.item(), self.i, info, True)['rows']}; self.assertEqual((r['#% to Fire Resistance']['min'], r['#% increased Fire Damage']['min'], r['# to maximum Life']['min']), (38, 31, 50))
+        s = trade.plan(self.item('rare', name='Doom Grip'), self.i, None, True); r = {x['key']: x for x in s['rows']}; self.assertEqual([r[k]['min'] for k in ('total_elemental_resistance', 'total_life', 'es')], [58, 50, 32])
+        m = self.jewel()['rows']; it = self.item('rare', name='Doom Shine', base='Sapphire', cls='Jewel', props=dict(ilvl=80.)); it['mods'] = self.lines; s = trade.plan(it, self.i, None, True); self.assertEqual((s['need'], trade.able(s), [x['min'] for x in s['rows'] if x['on']]), (4, 4, [12, 12, 4, 20])); self.assertLess(sum(x['min'] for x in m if x['on']), 48)
+        q = trade.query(s)['query']['stats']; self.assertEqual([(g['type'], len(g['filters'])) for g in q], [('and', 4)]); trade.free(s); self.assertFalse(s['relax']); w = self.jewel(); trade.free(w); self.assertTrue(w['relax']); w['touched'] = True; trade.free(w); self.assertFalse(w['relax'])
+        n = self.i.lines(['Leeches 5.43% of Physical Damage as Life'], (), ('explicit',))[0]; n['kind'] = 'explicit'; n['ids'] = self.i.stats[n['stat']][2]['explicit']; at = lambda c: next(x for x in trade.plan(self.item('rare', name='Doom Grip', mods=[n]), self.i, None, c)['rows'] if x['key'] == 'm0')['min']; self.assertEqual(at(True), 5.43); self.assertLess(at(False), 5)
+        for e in ee2.load():                                                          # never below the item, never above it
+            it = ee2.item(e['item'], self.i); a, b = (trade.plan(it, self.i, e['item'].get('info'), c) for c in (True, False)); self.assertEqual([x['key'] for x in a['rows']], [x['key'] for x in b['rows']])
+            for x, y in zip(a['rows'], b['rows']):
+                if x['value'] is None or x.get('group') or not x['better']: continue
+                k, f = ('max', -1) if x['better'] < 0 else ('min', 1)
+                if x[k] is not None: self.assertAlmostEqual(x[k], x['value'], delta=.011, msg=x['label']); self.assertGreaterEqual(f * x[k], f * y[k] - .011, x['label'])
+
+    def test_half_a_title(self):
+        """A unique of which only the base was read is searched by its base: with that as its name the site refuses."""
+        q = trade.query(trade.plan(self.item(name='Sombre Gloves', bases=[]), self.i))['query']; self.assertNotIn('name', q); self.assertEqual((q['type'], q['filters']['type_filters']['filters']['rarity']), ('Sombre Gloves', dict(option='unique')))
+        U = StatTest.table['uniques'] if hasattr(StatTest, 'table') else json.loads(gzip.open(stats.BASE, 'rt', encoding='utf-8').read())['uniques']; self.assertIn('Byrnabas', U); self.assertNotIn('Brynabas', U)          # as the game, the trade site and poe.ninja spell it
+        f = lambda l, n: json.dumps(dict(namespace='UNIQUE', refName='Brynabas', name=n, unique=dict(base='Wide Belt', fixedStats=['x']))); d = stats.build({f'data/{l}/items.ndjson': f(l, n) for l, n in (('en', 'Byrnabas'), ('th', 'ไทย'))}); self.assertEqual((d['uniques'], d['fixed']), ({'Byrnabas': ['Wide Belt']}, {'Byrnabas': ['x']}))
+
     def test_like_ee2(self):
         """The same conditions as Exiled Exchange 2, for the answers its own code gave. A picture does not show the tiers: where two modifiers became one line, a minimum may be a little off."""
         self.item(); n = off = 0
@@ -916,7 +936,7 @@ class TradeTest(unittest.TestCase):
         """Jewels: EE2 leaves the choice to the player. Its own lines count then, a third may be missing."""
         m = self.item() and self.i.lines(['Minions deal 12% increased Damage', '12% increased Spell Damage', 'Minions have 4% increased Attack and Cast Speed', 'Minions have 20% increased Critical Damage Bonus'], (), ('explicit',))
         for q in m: q['kind'] = 'explicit'; q['ids'] = self.i.stats[q['stat']][2]['explicit']
-        s = trade.plan(self.item('rare', name='Doom Shine', base='Sapphire', cls='Jewel', mods=m, props=dict(ilvl=80.)), self.i); self.assertEqual((s['own'], s['need'], trade.able(s), [r['key'] for r in s['rows'] if r['on']]), (True, 3, 4, ['m0', 'm1', 'm2', 'm3'])); return s
+        self.lines = m; s = trade.plan(self.item('rare', name='Doom Shine', base='Sapphire', cls='Jewel', mods=m, props=dict(ilvl=80.)), self.i); self.assertEqual((s['own'], s['need'], trade.able(s), [r['key'] for r in s['rows'] if r['on']]), (True, 3, 4, ['m0', 'm1', 'm2', 'm3'])); return s
 
     def test_plain(self):
         """White gear is searched as white gear, and what poe.ninja does not list by its name alone."""
@@ -1013,6 +1033,8 @@ class PanelTest(unittest.TestCase):
             c.answer(1, dict(state='done', id='q', league='L', total=12, need=2, rows=[dict(amount=a, cur='exalted', who=str(a), hot=a == 1, time=time.time() - 9999, ilvl=1, mods={}) for a in (1., 4., 5.)])); self.assertEqual((c.busy, c.s['need']), ('', 2))
             row = next(r for r, a in c.hits if a == ('row', 0)); was = c.s['rows'][0]['on']; c.do(('row', 0)); self.assertNotEqual(c.s['rows'][0]['on'], was); low = c.s['rows'][0]['min']; c.do(('step', 0, 1)); self.assertGreater(c.s['rows'][0]['min'], low); self.assertTrue(c.s['rows'][0]['on'] and c.later.isActive())
             c.do(('need', -1)); c.do(('flag', 0)); c.do(('pin',)); q = QImage(c.width(), c.height(), QImage.Format_ARGB32); q.fill(0); c.render(q); self.assertGreater(np.frombuffer(q.constBits(), np.uint8).reshape(c.height(), c.width(), 4)[..., :3].std(), 5); self.assertEqual([(a, r.getRect(), c.high) for r, a in c.hits if r.left() < 0 or r.right() > panel.WIDE or r.bottom() > c.high], []); c.far = lambda: 50; c.clicked(True); g = c.geometry(); self.assertTrue(c.isVisible() and (g.right() < 700 or g.left() >= 1220 or g.top() >= 700 or g.bottom() < 378), g); c.pin = False; c.far = lambda: 0; c.clicked(); self.assertTrue(c.isVisible()); c.far = lambda: 50; c.clicked(); self.assertFalse(c.isVisible())
+            R = dict(mods={stats.plain('#% to Fire Resistance'): [20, 40], stats.plain('#% to Cold Resistance'): [20, 20]}); m = trade.plan(it, T.i, R, True); m.update(fresh=lambda: trade.plan(it, T.i, R, True), loose=lambda: dict(trade.plan(it, T.i, R), fresh=m['fresh'])); n = len(asked); c.open(dict(key=9, item=it, search=m, info=None, count=1, tip=(1163, 226, 757, 470), cur=(1717, 749), view=((0, 0, 1920, 1080), 1.), keep=(), expect=True)); self.assertFalse(c.s['relax']); has = lambda k: any(a == (k,) for _, a in c.hits); self.assertFalse(has('loose'))
+            none = dict(state='done', id='q', league='L', total=0, need=c.s['need'], rows=[]); c.answer(9, none); self.assertTrue(has('loose')); self.assertFalse(has('reset')); c.do(('loose',)); self.assertEqual(len(asked), n + 2); self.assertNotEqual(asked[-1], asked[-2]); self.assertTrue(c.s['relax'] and not has('loose') and has('reset')); c.do(('reset',)); self.assertEqual(asked[-1], asked[-3]); c.answer(9, dict(none, total=40)); self.assertFalse(has('loose')); c.shut()          # nobody sells one as good: less only on demand
             n = len(asked); c.open(dict(key=2, shop=True, item=it, search=dict(s, need=1), info=None, count=1, tip=(1163, 226, 757, 470), cur=(1717, 749), view=((0, 0, 1920, 1080), 1.), keep=(), expect=True)); self.assertTrue(c.rest); self.assertEqual(len(asked), n); c.do(('again',)); self.assertEqual(len(asked), n + 1); c.shut()
             d = dict(key=3, item=it, search=None, info=dict(value=.5, chg=0.), count=1, tip=(1163, 226, 757, 470), cur=(1717, 749), view=((0, 0, 1920, 1080), 1.), keep=(), expect=False); c.ours = lambda: True
             c.open(d); c.held = lambda: True; c.watch(); self.assertTrue(c.isVisible() and not c.gone); c.held = lambda: False; c.watch(); self.assertTrue(c.gone); c.gone -= 9; c.watch(); self.assertFalse(c.isVisible())          # the item is gone and nobody said so

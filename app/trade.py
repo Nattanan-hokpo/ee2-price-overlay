@@ -41,18 +41,19 @@ _tiers = None
 def _exact(key, label, value, group, on=True, top=None, more=False): return row(key, label, value, on, min=value, max=top, more=more, prop=key, group=group, own=True)
 
 
-def plan(it, stats, info=None):
+def plan(it, stats, info=None, close=False):
     """it: from tooltip.Reader. stats: stats.StatIndex. info: the entry of a unique on poe.ninja (its 'mods' are the possible rolls).
+    close: at least the values of the item itself, and all of them; else 10% less, as Exiled Exchange 2 does it, and of a jewel's lines a third may be missing.
     -> dict(rows, need, auto) of the search with the conditions Exiled Exchange 2 starts with, None when the item is not searched for (currency, gems)"""
     global _tiers
-    k, cls, p = it['rarity'], it['cls'], it['props']; cat = CATEGORY.get(cls); uniq = k == 'unique'; known = it['identified']; named = known or it.get('guess')          # guess: unidentified, but there is only one unique with this base, or the player has chosen one
+    k, cls, p = it['rarity'], it['cls'], it['props']; cat = CATEGORY.get(cls); uniq = k == 'unique'; known = it['identified']; named = known and it['name'] != it['base'] or it.get('guess')          # a unique called like its base: only half of the title was read, so the base and its stats have to do. guess: unidentified, but there is only one unique with this base, or the player has chosen one
     if cls in SOLD:
         a = p.get('area'); t = POINTS.get(it['base']); r = [_exact('area_level', 'area', a if not t else next(x for x in t if a >= x or x == 1), 'misc_filters', top=a if t else None)] if a else []
         if r: r[0]['value'] = a
         return dict(name=None, base=it['base'], cat=None, unique=False, rarity=None, rows=r, flags=[], need=0, auto=True, own=False, misc={}, never=[])
     if not gear(it): return None
     if _tiers is None: _tiers = rules.Tiers()
-    exact = not known or k == 'normal' or not uniq and cls in rules.EXACT; fixed = rules.fixed(it); c = rules.Check(it, stats, _tiers, (info or {}).get('mods') or {}, row, stats.fixed.get(it['name'], ()) if uniq else ())
+    exact = not known or k == 'normal' or not uniq and cls in rules.EXACT; fixed = rules.fixed(it); c = rules.Check(it, stats, _tiers, (info or {}).get('mods') or {}, row, stats.fixed.get(it['name'], ()) if uniq else (), close)
     c.exact() if exact else c.usual(); rows = c.rows; c.unknown(); useful = rules.USEFUL.get(cls, 82); q = p.get('quality', 0)
     if cls == 'Map' and not uniq:
         t = p.get('tier') or next((int(x) for x in re.findall(r'Tier (\d+)', it['base'] or '')), None)
@@ -65,7 +66,7 @@ def plan(it, stats, info=None):
     own = not uniq and not exact and cls != 'Charm' and not any(r['on'] and r.get('kind') not in ('enchant', 'skill') for r in rows)
     if own:
         for r in rows: r['on'] |= r.get('kind') in ('pseudo', *rules.EXPLICIT) and not r['more'] and not r.get('dead')
-    on = able(dict(rows=rows)); need = on - on // 3 if own and on > 3 else on; bases = it.get('bases', ()); type_ = exact and (cls != 'Map' or uniq) or cls in ('Charm', 'Relic') or it['base'] == 'Trarthan Cannon'
+    on = able(dict(rows=rows)); need = on - on // 3 if own and on > 3 and not close else on; bases = it.get('bases', ()); type_ = exact and (cls != 'Map' or uniq) or cls in ('Charm', 'Relic') or it['base'] == 'Trarthan Cannon'
     flags = [row('base', it['base'], on=type_, own=True)] if it['base'] and not uniq else [row('base', it['base'], on=True, own=True)] if uniq and len(bases) > 1 else []
     jewel = k == 'magic' and cls == 'Jewel'; misc = {}
     flags.append(row('corrupted', 'only_corrupted' if it['corrupted'] else 'not_corrupted', on=not it.get('sanctified') and (cls != 'Map' or uniq) and (not it['corrupted'] or jewel), own=True, want=it['corrupted']))
@@ -77,7 +78,7 @@ def plan(it, stats, info=None):
     rarity = 'magic' if jewel or exact and k == 'magic' and cls not in ('Map', 'TowerAugment', 'Flask', 'Charm') else 'normal' if k == 'normal' else 'nonunique'
     if uniq: rarity = None if named and it['name'] else 'unique'                    # EE2 also finds rare ones here
     never = stats.ids(rules.CANNON, 'implicit') if cls == 'Crossbow' and it['base'] != 'Trarthan Cannon' else []
-    return dict(name=it['name'] if uniq and named else None, base=it['base'], sure=not uniq or not named or it['base'] in bases, cat=cat, unique=uniq, rarity=rarity, rows=rows, flags=flags, need=need, auto=True, own=own, misc=misc, never=never)
+    return dict(name=it['name'] if uniq and named else None, base=it['base'], sure=not uniq or not named or it['base'] in bases, cat=cat, unique=uniq, rarity=rarity, rows=rows, flags=flags, need=need, auto=True, own=own, misc=misc, never=never, close=close)
 
 
 def query(s, status='securable'):
@@ -102,6 +103,9 @@ def query(s, status='securable'):
     elif st and s['need'] > 0: q['stats'].append(dict(type='count', value=dict(min=s['need']), filters=[y for x in st for y in x]))
     if s['never']: q['stats'].append(dict(type='not', filters=[dict(id=i) for i in s['never']]))
     q['filters'] = f; return dict(query=q, sort=dict(price='asc'))
+
+
+def free(s): s['relax'] = not s.get('touched') and not s.get('close')          # relax: the search may be repeated for less when hardly anything is found
 
 
 def able(s): return sum(r['on'] and not r.get('dead') and not r.get('prop') for r in s['rows'])

@@ -1,4 +1,9 @@
-**ติดตั้ง:** โหลด `EE2-Price-Overlay-Setup-1.12.0.exe` แล้วเปิด (ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ และไม่ต้องมี Exiled Exchange 2) ถ้ามีรุ่นเก่าอยู่ ติดตั้งทับได้เลย การตั้งค่าและข้อมูลคลังยังอยู่
+**ติดตั้ง:** โหลด `EE2-Price-Overlay-Setup-1.13.0.exe` แล้วเปิด (ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ และไม่ต้องมี Exiled Exchange 2) ถ้ามีรุ่นเก่าอยู่ ติดตั้งทับได้เลย การตั้งค่าและข้อมูลคลังยังอยู่
+
+ใหม่ใน 1.13: เช็กราคาด้วยค่าจริงของไอเทม
+- เดิมลดค่าทุก stat ลง 10% และบางชิ้นยอมให้ตรงไม่ครบทุกข้อ ราคาจึงมาจากของที่ด้อยกว่า ตอนนี้ค้นด้วยค่าบนไอเทมขึ้นไป และทุกข้อที่ติ๊กต้องตรง
+- ถ้าเจอน้อยกว่า 3 ชิ้น มีปุ่ม "ลดเกณฑ์" ให้กดเอง ใครชอบแบบเดิมปิดได้ในเมนูตั้งค่าการเช็กราคา
+- Byrnabas, Splinter of Lorrata และ The Road Warrior ค้นตลาดได้แล้ว เดิมสะกดชื่อไม่ตรงกับเว็บเทรด
 
 ใหม่ใน 1.12: ราคาบนแผนที่โลก
 - ตอนเลือกแผนที่ให้พิธีกรรมต่อกัน (Rite of the Nameless) ป้าย "รางวัลที่ทำนายไว้" มีราคาอยู่ข้างๆ คูณจำนวนให้แล้ว เช่น Chaos Orb 4 ชิ้น คือราคารวม 4 ชิ้น
@@ -37,6 +42,8 @@
 ไฟล์ไม่มีลายเซ็นผู้เผยแพร่ Windows อาจเตือน และเครื่องที่เปิดกฎป้องกัน ransomware ขั้นสูงของ Defender จะบล็อก (Access is denied)
 
 ---
+**New in 1.13:** a price check asks for the values of the item itself. Before, every value was lowered by 10% and some items did not have to match in all lines, so the price came from worse items. With fewer than 3 results, the button "Ask for less" does it the old way; the menu can make that the rule again. Byrnabas, Splinter of Lorrata and The Road Warrior are found on the trade site now: their names were spelled differently.
+
 **New in 1.12:** prices on the world map. While you choose the maps of a Rite of the Nameless, every Foretold Bounty has its price beside it, for the whole stack (4 Chaos Orbs = the price of four), and it moves with the map. A count that cannot be read for certain gets no price. Tried with pictures of the Thai game; the English one has not been tried in the real game.
 
 **Fixed in 1.11.2:** wrong prices of things that hardly anybody trades. One odd trade on poe.ninja made a Regal Shard worth 168 Exalted Orbs. A shard whose own price says nothing now counts as a tenth of its orb, other thinly traded things get the middle of their last four days, with a ~ in front, and what was traded only on a day or two and in small numbers has no price.

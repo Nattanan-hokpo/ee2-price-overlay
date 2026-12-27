@@ -2,6 +2,7 @@
 
 What it does: resistances, life and the like are added up over all lines, damage and defences count as if the item had 20% quality, each minimum is 10% below the
 value but never below the worst roll of its tier, and only what usually makes the price is switched on.
+All of that but the 10% also holds when the search is to be for the item as it is (close, what the program starts with): then nothing is lowered.
 Exiled Exchange 2 reads the tiers from the text the game copies. A picture does not show them, so they are looked up in the tables of Path of Building (tiers.json.gz)."""
 import collections, gzip, json, math, os, re
 from paths import APP
@@ -234,14 +235,15 @@ def times(a, b): return {k: None if a[k] is None or b[k] is None else a[k] * b[k
 # ---- the conditions ----------------------------------------------------------------------------------------------------
 class Check:
     """Collects the rows for one item. A row: trade.row()"""
-    def __init__(self, it, stats, tiers, rolls, row, fixed_stats=()):
-        self.it, self.stats, self.row, self.rows, self.used = it, stats, row, [], []; self.L = lines(it, stats, tiers, rolls, self.used); self.uniq = it['rarity'] == 'unique'; self.magic = it['rarity'] == 'magic'; self.cls, self.fixed_stats = it['cls'], fixed_stats
+    def __init__(self, it, stats, tiers, rolls, row, fixed_stats=(), close=False):
+        self.close = close; self.it, self.stats, self.row, self.rows, self.used = it, stats, row, [], []; self.L = lines(it, stats, tiers, rolls, self.used); self.uniq = it['rarity'] == 'unique'; self.magic = it['rarity'] == 'magic'; self.cls, self.fixed_stats = it['cls'], fixed_stats
 
     def put(self, key, label, o, on, ids=(), better=1, dp=False, pct=RANGE, more=False, kind='pseudo', ref=None, inv=0, top=False, **k):
         """o: dict(value, lo, hi). more: only shown on demand"""
         v, lo, hi = o['value'], o['lo'], o['hi']
         if v is None: r = self.row(key, label, on=on, ids=ids, better=0, kind=kind, ref=ref, more=more, **k)
         else:
+            if self.close: pct, dp = 0, 2 if dp else dp                              # the value as the item shows it
             if self.magic and fixed(self.it) or ref == CHARM_SLOT: pct = 0
             elif (self.uniq or self.magic and self.cls in ('Jewel', 'TowerAugment') or top) and lo is not None and (better > 0 and v >= hi or better < 0 and v <= lo): pct = 0          # it cannot be better: nothing less
             a, b = limits(v, lo, hi, better, dp, pct, self.uniq); f = -1 if inv else 1; spread = lo is not None and hi != lo

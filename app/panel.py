@@ -43,7 +43,7 @@ class Panel(QWidget):
         new = d['key'] != self.key or not self.isVisible(); self.it, self.info, self.count = d['item'], d['info'], d['count']; self.gone = 0.
         if new: self.key, self.s, self.ans, self.busy, self.pin = d['key'], None, None, '', False; self.later.stop()
         if d['search'] is not None and self.s is None:
-            self.s = d['search']; self.s['relax'] = not self.s.get('touched'); self.rest = False
+            self.s = d['search']; trade.free(self.s); self.rest = False
             if not self.take() and self.cfg['check_auto'] and self.s['auto']:
                 self.rest = not self.market.doing(d['key']) and not self.market.room(d.get('shop'))
                 if not self.rest: self.ask()
@@ -59,7 +59,7 @@ class Panel(QWidget):
         Not when poe.ninja has a price, which is there at once: the few searches are kept for the others, and for cards that are really shown."""
         s, st = d['search'], self.cfg['trade_status']
         if self.pin or not s or d['info'] or not s['auto'] or not self.cfg['check_auto'] or self.market.doing(d['key']): return
-        s['relax'] = not s.get('touched')
+        trade.free(s)
         if not self.market.look(s, st) and self.market.room(d.get('shop'), True): self.market.ask(d['key'], s, st)
 
     def forget(self, key):
@@ -207,13 +207,15 @@ class Panel(QWidget):
         elif not s: say(14, y, w - 28, 18, T('no_price'), 12.5, DIM); y += 24
         if s:
             line = self.busy if self.busy and self.busy != '...' else T('trade_busy') if self.busy else ''
-            if not line and a: line = (T('found', f'{a["total"]:,}' + ('+' if a['total'] >= 10000 else '')) if a['total'] else T('found_none')) + (' · ' + T('cheapest', '{} {}'.format(*(lambda q: (q[0], {'Divine Orb': 'div', 'Exalted Orb': 'ex', 'Chaos Orb': 'chaos'}.get(q[1], q[1])))(self.money(best[1])))) if best else '')
+            if not line and a: line = (T('found', f'{a["total"]:,}' + ('+' if a['total'] >= 10000 else '')) if a['total'] else T('found_none_close' if self._few() else 'found_none')) + (' · ' + T('cheapest', '{} {}'.format(*(lambda q: (q[0], {'Divine Orb': 'div', 'Exalted Orb': 'ex', 'Chaos Orb': 'chaos'}.get(q[1], q[1])))(self.money(best[1])))) if best else '')
             if not line: line = T('resting' if self.rest else 'not_yet')
             say(14, y, w - 28, 17, line, 12, DOWN if a and not a['total'] and not self.busy else DIM, elide=True); y += 22
             if s.get('maybe'): y = self._maybe(o, hit, say, y)
             y = self._rows(o, hit, say, wide, button, y)
         if a and a['rows'] and s: y = self._offers(o, say, coin, a, y)
         self.high = y + 8
+
+    def _few(self): return bool(self.ans and self.ans.get('total', 9) < 3 and not self.busy and self.s.get('close') and self.s.get('loose'))          # hardly any as good as this item: offer to ask for less
 
     def _ninja(self, o, L, right, cy, t, n, i):
         im = self.icon(n)
@@ -272,7 +274,8 @@ class Panel(QWidget):
             y += 25
         x = 14; B = [(T('again') if self.ans else T('search'), ('again',))]
         if self.ans and self.ans.get('id'): B.append((T('open_site'), ('site',)))
-        if any(r.get('changed') for r in s['rows']) or s.get('touched'): B.append((T('reset'), ('reset',)))
+        if self._few(): B.append((T('loose'), ('loose',)))
+        if any(r.get('changed') for r in s['rows']) or s.get('touched') or s.get('lower'): B.append((T('reset'), ('reset',)))
         for t, act in B:
             if x + wide(t, 11.5) + 18 > w - 14: x = 14; y += 26
             x = button(x, y, t, act)
@@ -361,12 +364,12 @@ class Panel(QWidget):
         elif k == 'own':                                                     # the number itself: exactly this roll, any value, back to the start
             r = s['rows'][act[1]]; m = 'max' if r['better'] < 0 else 'min'; r[m] = None if r[m] == r['value'] else r['value']; r['changed'] = True; r['on'] = True; self.change()
         elif k == 'pick':
-            q = s['make'](None if s['choice'] == act[1] else act[1]); self.s, self.it, self.info = q, q['item'], q['info']; self.busy = ''; q['relax'] = True; self.redo() if self.take() else self.ask()
+            q = s['make'](None if s['choice'] == act[1] else act[1]); self.s, self.it, self.info = q, q['item'], q['info']; self.busy = ''; trade.free(q); self.redo() if self.take() else self.ask()
         elif k == 'all': s['all'] = not s.get('all'); self.redo()
         elif k == 'flag': s['flags'][act[1]]['on'] ^= True; self.change()
         elif k == 'need': s['need'] = max(0, min(trade.able(s), min(s['need'], trade.able(s)) + act[1])); self.change()
         elif k == 'again': s['relax'] = False; self.ask(True)
-        elif k == 'reset': self.s = s['fresh'](); self.ans = None; self.s['relax'] = True; self.redo() if self.take() else self.ask()
+        elif k in ('reset', 'loose'): self.s = s['fresh' if k == 'reset' else k](); self.s['lower'] = k == 'loose'; self.ans = None; trade.free(self.s); self.redo() if self.take() else self.ask()
         elif k == 'site': webbrowser.open(trade.page(self.ans))
 
     def paintEvent(self, _):

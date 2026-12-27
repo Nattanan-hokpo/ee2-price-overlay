@@ -21,7 +21,7 @@ NAME = 'EE2 Price Overlay'
 CFG = os.path.join(ROOT, 'config.json'); IDLE = 60          # seconds without the game before a new version is put in
 DEFAULTS = dict(league='auto', language='auto', ee2_dir='auto', unit='div', show_ground=True, show_stash=True, show_inventory=True, show_offer=True, show_session=True,
                 show_graph=True, card_stash=True, card_inv=True, hide_below_ex=0, refresh_minutes=15, slow=1.0, hotkey='Ctrl+Shift+E', check_updates=True, auto_update=True,
-                show_check=True, check_auto=True, check_delay=1, trade_status='securable', settings=2)
+                show_check=True, check_auto=True, as_is=True, check_delay=1, trade_status='securable', settings=2)
 LIMITS = dict(refresh_minutes=(5, 1440), check_delay=(0, 30), slow=(.5, 10), hide_below_ex=(0, 1e9))
 
 
@@ -232,6 +232,7 @@ def main():
     ov.save = closed
     cm = choice(T('check'), 'trade_status', (('securable', T('securable')), ('available', T('available')), ('any', T('offline')))); cm.insertSeparator(cm.actions()[0])
     a = QAction(T('check_auto'), cm, checkable=True, checked=cfg['check_auto']); a.triggered.connect(lambda c: setv('check_auto', c)); cm.insertAction(cm.actions()[0], a)
+    a = QAction(T('as_is'), cm, checkable=True, checked=cfg['as_is']); a.triggered.connect(lambda c: (setv('as_is', c), eye.known.clear())); cm.insertAction(cm.actions()[1], a)
     choice(T('check_delay'), 'check_delay', [(0, T('at_once'))] + [(n, T('sec', n)) for n in (.5, 1, 2, 3, 4, 5)])
     choice(T('unit'), 'unit', (('div', T('unit_div')), ('chaos', 'Chaos Orb'), ('ex', 'Exalted Orb'), ('auto', T('unit_auto'))))
     choice(T('hide_below'), 'hide_below_ex', ((0, T('hide_none')), (1, '1 ex'), (5, '5 ex'), (20, '20 ex'), (100, '100 ex')))
